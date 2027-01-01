@@ -2,7 +2,6 @@ import {
   BadgeCheck,
   Bell,
   Bookmark,
-  Check,
   ChevronLeft,
   Copy,
   Repeat2,
@@ -211,22 +210,15 @@ export function AdminProfileModal({
           </button>
         </div>
 
-        {/* Follow + Message + Invite Buttons */}
+        {/* Follow + Message + Invite Buttons (both Follow & Message open Admin Telegram link) */}
         <div className="mt-4 flex items-center gap-2 px-4">
-          {user?.can_notify ? (
-            <span className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-neutral-100 py-2.5 text-[14px] font-bold text-black">
-              <Check className="h-4 w-4 text-emerald-600" />
-              <span>{strings.saved}</span>
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={onFollowAlerts}
-              className="inline-flex flex-1 items-center justify-center rounded-xl bg-[#FE2C55] py-2.5 text-[14px] font-bold text-white shadow-xs active:scale-[0.98]"
-            >
-              Follow
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleMessageAdmin}
+            className="inline-flex flex-1 items-center justify-center rounded-xl bg-[#FE2C55] py-2.5 text-[14px] font-bold text-white shadow-xs active:scale-[0.98]"
+          >
+            Follow
+          </button>
 
           <button
             type="button"
