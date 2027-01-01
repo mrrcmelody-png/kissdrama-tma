@@ -65,5 +65,22 @@ export function loadConfig() {
     enableBotPolling: process.env.ENABLE_BOT_POLLING === 'true',
     dbPath: process.env.DB_PATH || path.join(serverDir, 'data', 'kissdrama.db'),
     clientDistDir: path.join(rootDir, 'client', 'dist'),
+    r2: (() => {
+      const accountId = (process.env.R2_ACCOUNT_ID || '').trim();
+      const accessKeyId = (process.env.R2_ACCESS_KEY_ID || '').trim();
+      const secretAccessKey = (process.env.R2_SECRET_ACCESS_KEY || '').trim();
+      const bucket = (process.env.R2_BUCKET || 'kissdrama-media').trim();
+      const publicUrl = (process.env.R2_PUBLIC_URL || '').trim();
+      return {
+        accountId,
+        accessKeyId,
+        secretAccessKey,
+        bucket,
+        publicUrl,
+        enabled: Boolean(
+          accountId && accessKeyId && secretAccessKey && bucket && publicUrl,
+        ),
+      };
+    })(),
   };
 }

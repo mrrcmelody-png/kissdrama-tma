@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import {
+  createR2PresignedPutUrl,
+  sanitizeUploadParams,
+} from '../storage/r2.js';
 
 function isSafeMediaUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -62,6 +66,40 @@ export function createAdminRouter(db, config, store = null) {
     res.json({
       canManage: isAuthorized(req),
       requiresKey: Boolean(config.adminKey) || config.isProd,
+      r2Configured: Boolean(config.r2?.enabled),
+    });
+  });
+
+  /**
+   * POST /api/admin/upload-url
+   * Body: { filename, contentType, folder: 'videos' | 'posters' }
+   * Returns presigned Cloudflare R2 PUT URL for direct browser upload.
+   */
+  router.post('/upload-url', requireAdmin, (req, res) => {
+    if (!config.r2?.enabled) {
+      return res.status(503).json({
+        error:
+          'Cloudflare R2 is not configured. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, and R2_PUBLIC_URL.',
+      });
+    }
+
+    const sanitized = sanitizeUploadParams(req.body || {});
+    if (!sanitized.ok) {
+      return res.status(400).json({ error: sanitized.error });
+    }
+
+    const signed = createR2PresignedPutUrl({
+      accountId: config.r2.accountId,
+      accessKeyId: config.r2.accessKeyId,
+      secretAccessKey: config.r2.secretAccessKey,
+      bucket: config.r2.bucket,
+      publicUrl: config.r2.publicUrl,
+      key: sanitized.key,
+    });
+
+    return res.json({
+      ...signed,
+      contentType: sanitized.contentType,
     });
   });
 

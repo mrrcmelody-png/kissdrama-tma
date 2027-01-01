@@ -11,6 +11,10 @@ import { createRuntimeStore } from '../src/cache/store.js';
 import { initDatabase } from '../src/db.js';
 import { createRateLimiter } from '../src/middleware/rateLimit.js';
 import { seedDatabase } from '../src/seed.js';
+import {
+  createR2PresignedPutUrl,
+  sanitizeUploadParams,
+} from '../src/storage/r2.js';
 
 const TEST_BOT_TOKEN = '123456789:TEST_BOT_TOKEN_FOR_UNIT_TESTS';
 const TEST_AUTH_SECRET = 'test-session-secret-key-32-chars!!';
@@ -82,6 +86,14 @@ test('KissDrama REST API end-to-end flow', async (t) => {
     adminTelegramIds: [],
     allowDevAuth: false,
     clientDistDir: null,
+    r2: {
+      accountId: 'acc123456',
+      accessKeyId: 'key123',
+      secretAccessKey: 'secret123',
+      bucket: 'kissdrama-media',
+      publicUrl: 'https://cdn.example.com',
+      enabled: true,
+    },
   });
 
   const server = await new Promise((resolve) => {
@@ -256,6 +268,42 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   });
   assert.equal(delDramaRes.status, 200);
 
+  // 9b. Admin R2 presigned upload URL endpoint
+  const r2StatusRes = await fetch(`${baseUrl}/api/admin/status`, {
+    headers: adminHeaders,
+  });
+  assert.equal((await r2StatusRes.json()).r2Configured, true);
+
+  const uploadUrlRes = await fetch(`${baseUrl}/api/admin/upload-url`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      filename: 'ep1.mp4',
+      contentType: 'video/mp4',
+      folder: 'videos',
+    }),
+  });
+  assert.equal(uploadUrlRes.status, 200);
+  const uploadData = await uploadUrlRes.json();
+  assert.ok(
+    uploadData.uploadUrl.startsWith(
+      'https://acc123456.r2.cloudflarestorage.com/kissdrama-media/videos/',
+    ),
+  );
+  assert.ok(uploadData.uploadUrl.includes('X-Amz-Algorithm=AWS4-HMAC-SHA256'));
+  assert.ok(uploadData.publicUrl.startsWith('https://cdn.example.com/videos/'));
+
+  const badMimeRes = await fetch(`${baseUrl}/api/admin/upload-url`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      filename: 'evil.exe',
+      contentType: 'application/x-msdownload',
+      folder: 'videos',
+    }),
+  });
+  assert.equal(badMimeRes.status, 400);
+
   // 10. Buffered view counter increments fast & flushes cleanly to SQLite
   const beforeEp = db
     .prepare('SELECT views_count FROM episodes WHERE id = ?')
@@ -368,4 +416,37 @@ test('createRuntimeStore caches and invalidates catalog queries', () => {
   assert.equal(hits, 2);
   store.stop();
   db.close();
+});
+
+test('createR2PresignedPutUrl generates deterministic SigV4 presigned URL', () => {
+  const res = createR2PresignedPutUrl({
+    accountId: 'myaccount',
+    accessKeyId: 'AKIAEXAMPLE',
+    secretAccessKey: 'SECRETEXAMPLE',
+    bucket: 'kissdrama-media',
+    publicUrl: 'https://pub-123.r2.dev/',
+    key: 'videos/shot1.mp4',
+    expiresInSec: 900,
+    now: new Date('2026-01-01T00:00:00.000Z'),
+  });
+  assert.ok(
+    res.uploadUrl.startsWith(
+      'https://myaccount.r2.cloudflarestorage.com/kissdrama-media/videos/shot1.mp4?',
+    ),
+  );
+  assert.ok(res.uploadUrl.includes('X-Amz-Date=20260101T000000Z'));
+  assert.ok(
+    res.uploadUrl.includes(
+      'X-Amz-Credential=AKIAEXAMPLE%2F20260101%2Fauto%2Fs3%2Faws4_request',
+    ),
+  );
+  assert.ok(/X-Amz-Signature=[0-9a-f]{64}$/.test(res.uploadUrl));
+  assert.equal(res.publicUrl, 'https://pub-123.r2.dev/videos/shot1.mp4');
+
+  const bad = sanitizeUploadParams({
+    filename: 'script.js',
+    contentType: 'application/javascript',
+    folder: 'posters',
+  });
+  assert.equal(bad.ok, false);
 });

@@ -1,0 +1,22 @@
+[
+  {
+    "AllowedOrigins": [
+      "https://kissdrama-tma.onrender.com",
+      "http://localhost:5173",
+      "http://localhost:4000"
+    ],
+    "AllowedMethods": [
+      "GET",
+      "HEAD",
+      "PUT"
+    ],
+    "AllowedHeaders": [
+      "*"
+    ],
+    "ExposeHeaders": [
+      "ETag",
+      "Content-Length"
+    ],
+    "MaxAgeSeconds": 3600
+  }
+]

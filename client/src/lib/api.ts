@@ -113,12 +113,71 @@ export function getWatchHistory() {
 }
 
 export function getAdminStatus(adminKey?: string) {
-  return apiFetch<{ canManage: boolean; requiresKey: boolean }>(
-    '/api/admin/status',
-    {
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
-    },
+  return apiFetch<{
+    canManage: boolean;
+    requiresKey: boolean;
+    r2Configured: boolean;
+  }>('/api/admin/status', {
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+  });
+}
+
+export function requestR2UploadUrl(
+  payload: {
+    filename: string;
+    contentType: string;
+    folder: 'videos' | 'posters';
+  },
+  adminKey?: string,
+) {
+  return apiFetch<{
+    uploadUrl: string;
+    publicUrl: string;
+    key: string;
+    contentType: string;
+  }>('/api/admin/upload-url', {
+    method: 'POST',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uploadFileDirectToR2(
+  file: File,
+  folder: 'videos' | 'posters',
+  adminKey?: string,
+  onProgress?: (pct: number) => void,
+): Promise<string> {
+  const fallbackType =
+    folder === 'posters' ? 'image/webp' : 'video/mp4';
+  const contentType = file.type || fallbackType;
+  const { uploadUrl, publicUrl } = await requestR2UploadUrl(
+    { filename: file.name, contentType, folder },
+    adminKey,
   );
+
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl, true);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && onProgress) {
+        onProgress(Math.round((evt.loaded / evt.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+      } else {
+        reject(new Error(`R2 upload failed (HTTP ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () =>
+      reject(new Error('Network/CORS error uploading directly to R2'));
+    xhr.send(file);
+  });
+
+  return publicUrl;
 }
 
 export function adminCreateDrama(

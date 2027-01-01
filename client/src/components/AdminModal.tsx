@@ -1,4 +1,4 @@
-import { Film, Plus, Trash2, X } from 'lucide-react';
+import { Cloud, Film, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   adminAddEpisode,
@@ -7,6 +7,7 @@ import {
   adminDeleteEpisode,
   getAdminStatus,
   getDramaDetail,
+  uploadFileDirectToR2,
 } from '../lib/api';
 import { t } from '../lib/i18n';
 import type { Drama, Episode, Lang } from '../types';
@@ -43,6 +44,8 @@ export function AdminModal({
   );
   const [canManage, setCanManage] = useState(false);
   const [requiresKey, setRequiresKey] = useState(false);
+  const [r2Configured, setR2Configured] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [view, setView] = useState<'list' | 'newDrama' | 'episodes'>('list');
 
   // New Drama Form
@@ -75,6 +78,7 @@ export function AdminModal({
       .then((res) => {
         setCanManage(res.canManage);
         setRequiresKey(res.requiresKey);
+        setR2Configured(res.r2Configured);
       })
       .catch(() => setCanManage(false));
   }, [open, adminKey]);
@@ -159,6 +163,36 @@ export function AdminModal({
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to add episode');
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleR2Upload(
+    file: File | undefined,
+    folder: 'posters' | 'videos',
+  ) {
+    if (!file) return;
+    setBusy(true);
+    setUploadPct(0);
+    setMessage(null);
+    try {
+      const publicUrl = await uploadFileDirectToR2(
+        file,
+        folder,
+        adminKey || undefined,
+        (pct) => setUploadPct(pct),
+      );
+      if (folder === 'posters') {
+        setPosterUrl(publicUrl);
+        setMessage('Poster uploaded to Cloudflare R2!');
+      } else {
+        setEpVideoUrl(publicUrl);
+        setMessage('Video uploaded to Cloudflare R2!');
+      }
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'R2 upload failed');
+    } finally {
+      setUploadPct(null);
       setBusy(false);
     }
   }
@@ -347,12 +381,30 @@ export function AdminModal({
                     className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
                 </div>
-                <input
-                  value={posterUrl}
-                  onChange={(e) => setPosterUrl(e.target.value)}
-                  placeholder="Poster URL (https://... or /posters/...)"
-                  className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    value={posterUrl}
+                    onChange={(e) => setPosterUrl(e.target.value)}
+                    placeholder="Poster URL (https://... or /posters/...)"
+                    className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                  {r2Configured && (
+                    <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
+                      <Upload className="h-3.5 w-3.5 text-[#FFB629]" />
+                      <span>R2</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/svg+xml"
+                        className="hidden"
+                        disabled={busy}
+                        onChange={(e) => {
+                          handleR2Upload(e.target.files?.[0], 'posters');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
                 <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                   {POSTER_PRESETS.map((p) => (
                     <button
@@ -459,13 +511,45 @@ export function AdminModal({
                     placeholder="Episode Title (English)"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
-                  <input
-                    required
-                    value={epVideoUrl}
-                    onChange={(e) => setEpVideoUrl(e.target.value)}
-                    placeholder="Video URL (.mp4 or .m3u8 HLS)"
-                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      required
+                      value={epVideoUrl}
+                      onChange={(e) => setEpVideoUrl(e.target.value)}
+                      placeholder="Video URL (.mp4 or .m3u8 HLS)"
+                      className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                    />
+                    {r2Configured && (
+                      <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
+                        <Cloud className="h-3.5 w-3.5 text-[#FFB629]" />
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime"
+                          className="hidden"
+                          disabled={busy}
+                          onChange={(e) => {
+                            handleR2Upload(e.target.files?.[0], 'videos');
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                  {uploadPct !== null && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[10px] font-semibold text-white/70">
+                        <span>Uploading to Cloudflare R2...</span>
+                        <span>{uploadPct}%</span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                        <div
+                          className="h-full bg-[#E52E2E] transition-all"
+                          style={{ width: `${uploadPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
                   <input
                     value={epCaption}
                     onChange={(e) => setEpCaption(e.target.value)}
