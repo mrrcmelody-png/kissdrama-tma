@@ -69,10 +69,12 @@ export function initDatabase(dbPath) {
       stream_type TEXT NOT NULL DEFAULT 'mp4' CHECK (stream_type IN ('mp4', 'hls')),
       photo_urls TEXT NOT NULL DEFAULT '[]',
       show_on_profile INTEGER NOT NULL DEFAULT 1,
+      is_pinned INTEGER NOT NULL DEFAULT 0,
       thumbnail_url TEXT NOT NULL,
       duration_sec INTEGER NOT NULL DEFAULT 60,
       likes_count INTEGER NOT NULL DEFAULT 0,
       views_count INTEGER NOT NULL DEFAULT 0,
+      real_views_count INTEGER NOT NULL DEFAULT 0,
       comments_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (drama_id) REFERENCES dramas(id) ON DELETE CASCADE,
@@ -158,6 +160,15 @@ export function initDatabase(dbPath) {
   }
   if (!epCols.some((c) => c.name === 'show_on_profile')) {
     db.exec('ALTER TABLE episodes ADD COLUMN show_on_profile INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!epCols.some((c) => c.name === 'is_pinned')) {
+    db.exec('ALTER TABLE episodes ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!epCols.some((c) => c.name === 'real_views_count')) {
+    db.exec('ALTER TABLE episodes ADD COLUMN real_views_count INTEGER NOT NULL DEFAULT 0;');
+    db.exec(
+      'UPDATE episodes SET real_views_count = CASE WHEN views_count < 10000 THEN views_count ELSE 0 END;',
+    );
   }
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'can_notify')) {

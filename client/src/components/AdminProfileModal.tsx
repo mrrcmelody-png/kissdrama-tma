@@ -66,9 +66,18 @@ export function AdminProfileModal({
   );
   const likesCount = adminProfile?.likes_count || 158_000;
 
-  const profilePosts = useMemo(
-    () => feed.filter((item) => item.show_on_profile !== false),
-    [feed],
+  const profilePosts = useMemo(() => {
+    const visible = feed.filter((item) => item.show_on_profile !== false);
+    const hasExplicitPin = visible.some((item) => item.is_pinned);
+    if (!hasExplicitPin) return visible;
+    return [
+      ...visible.filter((item) => item.is_pinned),
+      ...visible.filter((item) => !item.is_pinned),
+    ];
+  }, [feed]);
+  const hasExplicitPins = useMemo(
+    () => profilePosts.some((item) => item.is_pinned),
+    [profilePosts],
   );
   const gridItems = tab === 'posts' ? profilePosts : likedOrPopular;
 
@@ -297,6 +306,13 @@ export function AdminProfileModal({
               (item.photo_urls && item.photo_urls.length > 0) ||
               item.stream_type === 'photo';
             const isJustWatched = currentEpisodeId === item.id;
+            const isPinnedItem =
+              tab === 'posts' && (hasExplicitPins ? Boolean(item.is_pinned) : idx < 3);
+            const realViews = item.real_views_count ?? 0;
+            const pinBases = [3_200_000, 2_400_000, 1_500_000];
+            const displayViews = isPinnedItem
+              ? pinBases[idx % pinBases.length] + realViews
+              : realViews;
             return (
               <button
                 key={item.id}
@@ -315,8 +331,8 @@ export function AdminProfileModal({
                   loading="lazy"
                 />
 
-                {/* Top-left Pinned badge on first 3 posts */}
-                {tab === 'posts' && idx < 3 && (
+                {/* Top-left Pinned badge */}
+                {isPinnedItem && (
                   <span className="absolute top-1.5 left-1.5 z-10 rounded bg-[#FE2C55] px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
                     Pinned
                   </span>
@@ -349,7 +365,7 @@ export function AdminProfileModal({
                       strokeLinejoin="round"
                     />
                   </svg>
-                  <span>{formatCount(item.views_count)}</span>
+                  <span>{formatCount(displayViews)}</span>
                 </div>
               </button>
             );

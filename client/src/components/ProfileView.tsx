@@ -107,10 +107,15 @@ export function ProfileView({
     return 158_000 + sum;
   }, [adminProfile?.likes_count, feed]);
 
-  const profilePosts = useMemo(
-    () => feed.filter((item) => item.show_on_profile !== false),
-    [feed],
-  );
+  const profilePosts = useMemo(() => {
+    const visible = feed.filter((item) => item.show_on_profile !== false);
+    const hasExplicitPin = visible.some((item) => item.is_pinned);
+    if (!hasExplicitPin) return visible;
+    return [
+      ...visible.filter((item) => item.is_pinned),
+      ...visible.filter((item) => !item.is_pinned),
+    ];
+  }, [feed]);
   const likedVideos = useMemo(() => feed.filter((item) => item.is_liked), [feed]);
 
   const episodeThumbById = useMemo(() => {
@@ -404,6 +409,7 @@ export function ProfileView({
         {activeTab === 'videos' && (
           <EpisodeThumbGrid
             items={profilePosts}
+            showPins
             emptyText={strings.emptyVideos}
             onTap={(item) => onPlayEpisode(item.drama_id, item.episode_number, 0)}
           />
@@ -678,41 +684,57 @@ function ProfileTabButton({
 
 function EpisodeThumbGrid({
   items,
+  showPins = false,
   emptyText,
   onTap,
 }: {
   items: FeedItem[];
+  showPins?: boolean;
   emptyText: string;
   onTap: (item: FeedItem) => void;
 }) {
   if (items.length === 0) {
     return <EmptyGridNotice text={emptyText} />;
   }
+  const hasExplicitPins = showPins && items.some((item) => item.is_pinned);
+  const pinBases = [3_200_000, 2_400_000, 1_500_000];
   return (
     <div className="grid grid-cols-3 gap-[1.5px] bg-white pt-[1.5px]">
-      {items.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            onTap(item);
-          }}
-          className="group relative aspect-[3/4] w-full overflow-hidden bg-neutral-900"
-        >
-          <img
-            src={item.thumbnail_url || item.drama_poster_url}
-            alt={item.title_en}
-            className="h-full w-full object-cover transition-transform duration-300 group-active:scale-95"
-            loading="lazy"
-          />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
-          <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 text-[12px] font-bold text-white drop-shadow">
-            <OutlinePlayIcon />
-            <span>{formatCount(item.views_count)}</span>
-          </div>
-        </button>
-      ))}
+      {items.map((item, idx) => {
+        const isPinned = showPins && (hasExplicitPins ? Boolean(item.is_pinned) : idx < 3);
+        const realViews = item.real_views_count ?? 0;
+        const displayViews = isPinned
+          ? pinBases[idx % pinBases.length] + realViews
+          : realViews;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => {
+              triggerHaptic('light');
+              onTap(item);
+            }}
+            className="group relative aspect-[3/4] w-full overflow-hidden bg-neutral-900"
+          >
+            <img
+              src={item.thumbnail_url || item.drama_poster_url}
+              alt={item.title_en}
+              className="h-full w-full object-cover transition-transform duration-300 group-active:scale-95"
+              loading="lazy"
+            />
+            {isPinned && (
+              <span className="absolute top-1.5 left-1.5 z-10 rounded bg-[#FE2C55] px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
+                Pinned
+              </span>
+            )}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/35 to-transparent" />
+            <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 text-[12px] font-bold text-white drop-shadow">
+              <OutlinePlayIcon />
+              <span>{formatCount(displayViews)}</span>
+            </div>
+          </button>
+        );
+      })}
     </div>
   );
 }

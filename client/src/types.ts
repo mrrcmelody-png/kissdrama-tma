@@ -62,10 +62,12 @@ export interface Episode {
   stream_type: 'mp4' | 'hls' | 'photo';
   photo_urls?: string[];
   show_on_profile?: boolean;
+  is_pinned?: boolean;
   thumbnail_url: string;
   duration_sec: number;
   likes_count: number;
   views_count: number;
+  real_views_count?: number;
   comments_count?: number;
   is_liked?: boolean;
 }

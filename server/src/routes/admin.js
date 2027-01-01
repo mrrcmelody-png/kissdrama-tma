@@ -332,6 +332,7 @@ export function createAdminRouter(db, config, store = null) {
     const thumbUrl = isPhotoPost ? photoUrls[0] : drama.poster_url;
     const showOnProfile =
       body.show_on_profile === false || body.show_on_profile === 0 ? 0 : 1;
+    const isPinned = body.is_pinned ? 1 : 0;
     const durationSec = Math.max(5, Number(body.duration_sec) || 60);
 
     try {
@@ -340,9 +341,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, is_pinned,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -355,6 +356,7 @@ export function createAdminRouter(db, config, store = null) {
           dbStreamType,
           JSON.stringify(photoUrls),
           showOnProfile,
+          isPinned,
           thumbUrl,
           durationSec,
         );
@@ -372,6 +374,8 @@ export function createAdminRouter(db, config, store = null) {
         photo_urls: photoUrls,
         stream_type: isPhotoPost ? 'photo' : rawEpisode.stream_type,
         show_on_profile: Boolean(rawEpisode.show_on_profile),
+        is_pinned: Boolean(rawEpisode.is_pinned),
+        real_views_count: rawEpisode.real_views_count ?? 0,
       };
       store?.invalidateCatalog();
       triggerR2Sync();
@@ -396,19 +400,34 @@ export function createAdminRouter(db, config, store = null) {
       return res.status(400).json({ error: 'Invalid episode id' });
     }
     const ep = db
-      .prepare('SELECT id FROM episodes WHERE id = ?')
+      .prepare('SELECT id, show_on_profile, is_pinned FROM episodes WHERE id = ?')
       .get(episodeId);
     if (!ep) {
       return res.status(404).json({ error: 'Episode not found' });
     }
-    const nextVal = req.body?.show_on_profile ? 1 : 0;
-    db.prepare('UPDATE episodes SET show_on_profile = ? WHERE id = ?').run(
-      nextVal,
-      episodeId,
-    );
+    const nextProfile =
+      typeof req.body?.show_on_profile === 'boolean'
+        ? req.body.show_on_profile
+          ? 1
+          : 0
+        : ep.show_on_profile;
+    const nextPinned =
+      typeof req.body?.is_pinned === 'boolean'
+        ? req.body.is_pinned
+          ? 1
+          : 0
+        : ep.is_pinned;
+    db.prepare(
+      'UPDATE episodes SET show_on_profile = ?, is_pinned = ? WHERE id = ?',
+    ).run(nextProfile, nextPinned, episodeId);
     store?.invalidateCatalog();
     triggerR2Sync();
-    return res.json({ ok: true, id: episodeId, show_on_profile: Boolean(nextVal) });
+    return res.json({
+      ok: true,
+      id: episodeId,
+      show_on_profile: Boolean(nextProfile),
+      is_pinned: Boolean(nextPinned),
+    });
   });
 
   router.delete('/episodes/:id', requireAdmin, (req, res) => {

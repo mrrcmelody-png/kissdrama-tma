@@ -92,12 +92,15 @@ export function createEpisodesRouter(
 
     const feed = rows.map((row) => {
       const photoUrls = parsePhotoUrls(row.photo_urls);
+      const pending = store ? store.getPendingEpisodeViews(row.id) : 0;
       return {
         ...row,
         photo_urls: photoUrls,
         stream_type: photoUrls.length > 0 ? 'photo' : row.stream_type,
         show_on_profile:
           row.show_on_profile === undefined ? true : Boolean(row.show_on_profile),
+        is_pinned: Boolean(row.is_pinned),
+        real_views_count: (row.real_views_count ?? 0) + pending,
         is_liked: likedSet.has(row.id),
         is_favorite_drama: favoriteSet.has(row.drama_id),
       };
@@ -198,9 +201,9 @@ export function createEpisodesRouter(
       });
     }
 
-    db.prepare('UPDATE episodes SET views_count = views_count + 1 WHERE id = ?').run(
-      episodeId,
-    );
+    db.prepare(
+      'UPDATE episodes SET views_count = views_count + 1, real_views_count = real_views_count + 1 WHERE id = ?',
+    ).run(episodeId);
     db.prepare('UPDATE dramas SET views_count = views_count + 1 WHERE id = ?').run(
       ep.drama_id,
     );

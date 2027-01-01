@@ -5,7 +5,7 @@ import {
   adminCreateDrama,
   adminDeleteDrama,
   adminDeleteEpisode,
-  adminToggleEpisodeProfile,
+  adminUpdateEpisodeFlags,
   adminUpdateProfile,
   getAdminStatus,
   getDramaDetail,
@@ -90,6 +90,7 @@ export function AdminModal({
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
   const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
   const [epShowOnProfile, setEpShowOnProfile] = useState(true);
+  const [epIsPinned, setEpIsPinned] = useState(false);
   const [epDuration, setEpDuration] = useState(60);
 
   const [busy, setBusy] = useState(false);
@@ -204,6 +205,7 @@ export function AdminModal({
           video_url: epPostKind === 'photo' ? epPhotoUrls[0] : epVideoUrl.trim(),
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
           show_on_profile: epShowOnProfile,
+          is_pinned: epIsPinned,
           duration_sec: epPostKind === 'photo' ? 15 : epDuration,
           notify_users: notifyUsers,
         },
@@ -389,7 +391,11 @@ export function AdminModal({
     const nextVal = ep.show_on_profile === false;
     setBusy(true);
     try {
-      await adminToggleEpisodeProfile(ep.id, nextVal, adminKey || undefined);
+      await adminUpdateEpisodeFlags(
+        ep.id,
+        { show_on_profile: nextVal },
+        adminKey || undefined,
+      );
       setEpisodes((prev) =>
         prev.map((row) =>
           row.id === ep.id ? { ...row, show_on_profile: nextVal } : row,
@@ -398,6 +404,29 @@ export function AdminModal({
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleTogglePin(ep: Episode) {
+    if (!selectedDrama) return;
+    const nextPin = !ep.is_pinned;
+    setBusy(true);
+    try {
+      await adminUpdateEpisodeFlags(
+        ep.id,
+        { is_pinned: nextPin },
+        adminKey || undefined,
+      );
+      setEpisodes((prev) =>
+        prev.map((row) =>
+          row.id === ep.id ? { ...row, is_pinned: nextPin } : row,
+        ),
+      );
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to update pin');
     } finally {
       setBusy(false);
     }
@@ -1080,6 +1109,15 @@ export function AdminModal({
                       />
                       <span>Add to profile (បង្ហាញក្នុង Profile Admin)</span>
                     </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#FE2C55]">
+                      <input
+                        type="checkbox"
+                        checked={epIsPinned}
+                        onChange={(e) => setEpIsPinned(e.target.checked)}
+                        className="accent-[#FE2C55]"
+                      />
+                      <span>📌 Pin (1M-3M Views)</span>
+                    </label>
                     <label className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
                       <input
                         type="checkbox"
@@ -1114,7 +1152,19 @@ export function AdminModal({
                           {ep.stream_type.toUpperCase()} • {ep.video_url}
                         </p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleTogglePin(ep)}
+                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+                            ep.is_pinned
+                              ? 'bg-[#FE2C55]/25 text-[#FE2C55] ring-1 ring-[#FE2C55]/50'
+                              : 'bg-white/10 text-white/55'
+                          }`}
+                        >
+                          {ep.is_pinned ? '📌 Pinned' : 'Pin'}
+                        </button>
                         <button
                           type="button"
                           disabled={busy}

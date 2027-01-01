@@ -357,6 +357,7 @@ export function adminAddEpisode(
     video_url?: string;
     photo_urls?: string[];
     show_on_profile?: boolean;
+    is_pinned?: boolean;
     duration_sec: number;
     notify_users?: boolean;
   },
@@ -379,17 +380,19 @@ export function adminDeleteEpisode(episodeId: number, adminKey?: string) {
   });
 }
 
-export function adminToggleEpisodeProfile(
+export function adminUpdateEpisodeFlags(
   episodeId: number,
-  showOnProfile: boolean,
+  flags: { show_on_profile?: boolean; is_pinned?: boolean },
   adminKey?: string,
 ) {
-  return apiFetch<{ ok: boolean; id: number; show_on_profile: boolean }>(
-    `/api/admin/episodes/${episodeId}`,
-    {
-      method: 'PATCH',
-      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
-      body: JSON.stringify({ show_on_profile: showOnProfile }),
-    },
-  );
+  return apiFetch<{
+    ok: boolean;
+    id: number;
+    show_on_profile: boolean;
+    is_pinned: boolean;
+  }>(`/api/admin/episodes/${episodeId}`, {
+    method: 'PATCH',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    body: JSON.stringify(flags),
+  });
 }

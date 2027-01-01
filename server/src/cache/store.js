@@ -63,7 +63,7 @@ export function createRuntimeStore(
     pendingDramas.clear();
 
     const updateEp = db.prepare(
-      'UPDATE episodes SET views_count = views_count + ? WHERE id = ?',
+      'UPDATE episodes SET views_count = views_count + ?, real_views_count = real_views_count + ? WHERE id = ?',
     );
     const updateDrama = db.prepare(
       'UPDATE dramas SET views_count = views_count + ? WHERE id = ?',
@@ -72,7 +72,7 @@ export function createRuntimeStore(
     db.exec('BEGIN');
     try {
       for (const [epId, count] of epEntries) {
-        updateEp.run(count, epId);
+        updateEp.run(count, count, epId);
       }
       for (const [dramaId, count] of dramaEntries) {
         updateDrama.run(count, dramaId);
