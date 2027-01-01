@@ -1,7 +1,7 @@
 import type Hls from 'hls.js';
 import { Check, Heart, Images, Pause, Play, Plus } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { formatCount, t } from '../lib/i18n';
+import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
 import type { FeedItem, Lang } from '../types';
 
 interface VideoSlideProps {
@@ -9,6 +9,7 @@ interface VideoSlideProps {
   lang: Lang;
   isActive: boolean;
   shouldLoad: boolean;
+  isAdmin?: boolean;
   playbackRate: number;
   autoPlayNext: boolean;
   initialTimeSec?: number;
@@ -29,6 +30,7 @@ export function VideoSlide({
   lang,
   isActive,
   shouldLoad,
+  isAdmin = false,
   playbackRate,
   autoPlayNext,
   initialTimeSec = 0,
@@ -707,11 +709,7 @@ export function VideoSlide({
             <path d="M21.2 6.8c-.7-.6-1.7-.1-1.7.8v5.1C11.4 13.4 6.2 18.8 5 27.4c-.1.9 1 1.4 1.6.7 3.2-3.8 7.5-5.5 12.9-5.6v5c0 .9 1 1.4 1.7.8l10.6-9.6c.5-.4.5-1.2 0-1.6L21.2 6.8Z" />
           </svg>
           <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
-            {formatCount(
-              item.is_pinned
-                ? 2_400_000 + (item.real_views_count ?? 0)
-                : (item.real_views_count ?? 0),
-            )}
+            {formatCount(getDisplayEpisodeViews(item, isAdmin))}
           </span>
         </button>
 

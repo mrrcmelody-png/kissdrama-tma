@@ -508,6 +508,7 @@ export function App() {
               lang={lang}
               autoPlayNext={autoPlayNext}
               loading={feedLoading}
+              isAdmin={isAdmin}
               currentUser={user}
               resumeTimeSec={resumeTimeSec}
               onChangeIndex={(idx) => {
@@ -713,6 +714,7 @@ export function App() {
           <AdminProfileModal
             open={creatorProfileOpen}
             lang={lang}
+            isAdmin={isAdmin}
             user={user}
             adminProfile={adminProfile}
             feed={feed}

@@ -9,13 +9,14 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { formatCount, t } from '../lib/i18n';
+import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
 import type { AdminProfile, FeedItem, Lang, User } from '../types';
 
 interface AdminProfileModalProps {
   open: boolean;
   lang: Lang;
+  isAdmin?: boolean;
   user: User | null;
   adminProfile: AdminProfile | null;
   feed: FeedItem[];
@@ -29,6 +30,7 @@ interface AdminProfileModalProps {
 export function AdminProfileModal({
   open,
   lang,
+  isAdmin = false,
   user,
   adminProfile,
   feed,
@@ -319,11 +321,12 @@ export function AdminProfileModal({
             const isJustWatched = currentEpisodeId === item.id;
             const isPinnedItem =
               tab === 'posts' && (hasExplicitPins ? Boolean(item.is_pinned) : idx < 3);
-            const realViews = item.real_views_count ?? 0;
-            const pinBases = [3_200_000, 2_400_000, 1_500_000];
-            const displayViews = isPinnedItem
-              ? pinBases[idx % pinBases.length] + realViews
-              : realViews;
+            const displayViews = getDisplayEpisodeViews(
+              item,
+              isAdmin,
+              isPinnedItem,
+              idx,
+            );
             return (
               <button
                 key={item.id}

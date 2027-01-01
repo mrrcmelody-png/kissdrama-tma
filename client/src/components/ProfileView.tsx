@@ -22,7 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { formatCount, t } from '../lib/i18n';
+import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
 import type {
   AdminProfile,
@@ -410,6 +410,7 @@ export function ProfileView({
           <EpisodeThumbGrid
             items={profilePosts}
             showPins
+            isAdmin={isAdmin}
             emptyText={strings.emptyVideos}
             onTap={(item) => onPlayEpisode(item.drama_id, item.episode_number, 0)}
           />
@@ -418,6 +419,7 @@ export function ProfileView({
         {activeTab === 'liked' && (
           <EpisodeThumbGrid
             items={likedVideos}
+            isAdmin={isAdmin}
             emptyText={strings.emptyLiked}
             onTap={(item) => onPlayEpisode(item.drama_id, item.episode_number, 0)}
           />
@@ -685,11 +687,13 @@ function ProfileTabButton({
 function EpisodeThumbGrid({
   items,
   showPins = false,
+  isAdmin = false,
   emptyText,
   onTap,
 }: {
   items: FeedItem[];
   showPins?: boolean;
+  isAdmin?: boolean;
   emptyText: string;
   onTap: (item: FeedItem) => void;
 }) {
@@ -697,15 +701,16 @@ function EpisodeThumbGrid({
     return <EmptyGridNotice text={emptyText} />;
   }
   const hasExplicitPins = showPins && items.some((item) => item.is_pinned);
-  const pinBases = [3_200_000, 2_400_000, 1_500_000];
   return (
     <div className="grid grid-cols-3 gap-[1.5px] bg-white pt-[1.5px]">
       {items.map((item, idx) => {
         const isPinned = showPins && (hasExplicitPins ? Boolean(item.is_pinned) : idx < 3);
-        const realViews = item.real_views_count ?? 0;
-        const displayViews = isPinned
-          ? pinBases[idx % pinBases.length] + realViews
-          : realViews;
+        const displayViews = getDisplayEpisodeViews(
+          item,
+          isAdmin,
+          isPinned,
+          idx,
+        );
         return (
           <button
             key={item.id}

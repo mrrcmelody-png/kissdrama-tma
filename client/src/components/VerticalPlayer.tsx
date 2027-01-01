@@ -16,6 +16,7 @@ interface VerticalPlayerProps {
   lang: Lang;
   autoPlayNext: boolean;
   loading: boolean;
+  isAdmin?: boolean;
   currentUser: User | null;
   resumeTimeSec?: number;
   onChangeIndex: (nextIndex: number) => void;
@@ -36,6 +37,7 @@ export function VerticalPlayer({
   lang,
   autoPlayNext,
   loading,
+  isAdmin = false,
   currentUser,
   resumeTimeSec = 0,
   onChangeIndex,
@@ -444,6 +446,7 @@ export function VerticalPlayer({
                   lang={lang}
                   isActive={isActive}
                   shouldLoad={shouldLoad}
+                  isAdmin={isAdmin}
                   playbackRate={PLAYBACK_SPEEDS[speedIdx]}
                   autoPlayNext={autoPlayNext}
                   initialTimeSec={isActive ? resumeTimeSec : 0}

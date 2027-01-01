@@ -198,3 +198,36 @@ export function formatCount(n: number): string {
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n);
 }
+
+const PIN_VIEW_BASES = [3_200_000, 2_400_000, 1_500_000];
+
+/**
+ * Normal users see 1M-3M on Pinned posts and 30K-500K random-looking views on others;
+ * Admin alone sees the exact real user view count.
+ */
+export function getDisplayEpisodeViews(
+  item: {
+    id: number;
+    drama_id: number;
+    episode_number: number;
+    is_pinned?: boolean;
+    real_views_count?: number;
+  },
+  isAdmin: boolean,
+  isPinned = Boolean(item.is_pinned),
+  pinSlotIdx = 0,
+): number {
+  const real = item.real_views_count ?? 0;
+  if (isAdmin) {
+    return real;
+  }
+  if (isPinned) {
+    return PIN_VIEW_BASES[pinSlotIdx % PIN_VIEW_BASES.length] + real;
+  }
+  const seed =
+    ((item.id * 2654435761) ^
+      (item.drama_id * 1597334677) ^
+      (item.episode_number * 3812015801)) >>>
+    0;
+  return 30_000 + (seed % 470_001) + real;
+}

@@ -1158,7 +1158,7 @@ export function AdminModal({
                           {lang === 'km' ? ep.title_km : ep.title_en}
                         </p>
                         <p className="truncate text-[10px] text-white/50">
-                          {ep.stream_type.toUpperCase()} • {ep.video_url}
+                          {ep.stream_type.toUpperCase()} • {ep.real_views_count ?? 0} real views • {ep.video_url}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
