@@ -8,7 +8,7 @@ import {
   Share2,
   UserPlus,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { formatCount, t } from '../lib/i18n';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
 import type { AdminProfile, FeedItem, Lang, User } from '../types';
@@ -40,6 +40,7 @@ export function AdminProfileModal({
 }: AdminProfileModalProps) {
   const strings = t(lang);
   const [tab, setTab] = useState<'posts' | 'reposts'>('posts');
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const likedOrPopular = useMemo(() => {
     const liked = feed.filter((item) => item.is_liked);
@@ -86,7 +87,25 @@ export function AdminProfileModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-white text-black no-scrollbar">
+    <div
+      onTouchStart={(e) => {
+        touchStartRef.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+        };
+      }}
+      onTouchEnd={(e) => {
+        if (!touchStartRef.current) return;
+        const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
+        const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
+        touchStartRef.current = null;
+        if (dx > 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          triggerHaptic('light');
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-50 overflow-y-auto bg-white text-black no-scrollbar"
+    >
       <div className="mx-auto min-h-full max-w-md bg-white pb-10">
         {/* Atmospheric Cover Banner fading smoothly into white */}
         <div className="relative h-44 w-full overflow-hidden bg-neutral-200">

@@ -298,7 +298,8 @@ export function VideoSlide({
   const [swipeEndHint, setSwipeEndHint] = useState(false);
 
   function handlePhotoTouchStart(e: React.TouchEvent) {
-    if (!isPhotoPost || photos.length === 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.tagName === 'INPUT') return;
     if (photoRafRef.current !== null) {
       cancelAnimationFrame(photoRafRef.current);
       photoRafRef.current = null;
@@ -312,7 +313,7 @@ export function VideoSlide({
   }
 
   function handlePhotoTouchMove(e: React.TouchEvent) {
-    if (photoStartXRef.current === null || !isPhotoPost || photos.length === 0) return;
+    if (photoStartXRef.current === null) return;
     const dx = e.touches[0].clientX - photoStartXRef.current;
     const dy = e.touches[0].clientY - photoStartYRef.current;
     if (photoAxisRef.current === null) {
@@ -320,6 +321,11 @@ export function VideoSlide({
       photoAxisRef.current = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'x' : 'y';
     }
     if (photoAxisRef.current !== 'x') return;
+
+    if (!isPhotoPost) {
+      setSwipeEndHint(Math.abs(dx) > 18);
+      return;
+    }
 
     const atLeft = photoIndex === 0 && dx > 0;
     const atRight = photoIndex >= photos.length - 1 && dx < 0;
@@ -349,12 +355,20 @@ export function VideoSlide({
     setSwipeEndHint(false);
 
     if (axis !== 'x') {
-      applyPhotoTransform(photoIndex, 0, true);
+      if (isPhotoPost) applyPhotoTransform(photoIndex, 0, true);
       return;
     }
 
     const w = photoStageRef.current?.clientWidth || 320;
-    const isSwipe = Math.abs(dx) >= Math.min(56, w * 0.16) || (Math.abs(dx) >= 18 && elapsed < 240);
+    const isSwipe = Math.abs(dx) >= Math.min(52, w * 0.14) || (Math.abs(dx) >= 20 && elapsed < 240);
+
+    if (!isPhotoPost) {
+      if (isSwipe) {
+        onOpenCreatorProfile();
+      }
+      return;
+    }
+
     if (isSwipe && dx > 0) {
       if (photoIndex < photos.length - 1) {
         const next = photoIndex + 1;
@@ -424,13 +438,6 @@ export function VideoSlide({
           {photos.length > 1 && (
             <div className="pointer-events-none absolute top-16 right-3.5 z-30 rounded-full bg-black/50 px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-white backdrop-blur-xs">
               {photoIndex + 1} / {photos.length}
-            </div>
-          )}
-
-          {/* Pull past last photo hint */}
-          {swipeEndHint && (
-            <div className="pointer-events-none absolute top-1/2 right-3 z-30 -translate-y-1/2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-extrabold text-black shadow-lg">
-              Profile Admin →
             </div>
           )}
 
@@ -524,6 +531,12 @@ export function VideoSlide({
             className="relative z-10 h-full w-full object-contain"
           />
         </>
+      )}
+
+      {swipeEndHint && (
+        <div className="pointer-events-none absolute top-1/2 right-3 z-40 -translate-y-1/2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-extrabold text-black shadow-lg">
+          Profile Admin →
+        </div>
       )}
 
       <div
