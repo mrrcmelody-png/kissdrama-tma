@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
 import { triggerHaptic } from '../lib/telegram';
@@ -56,12 +56,20 @@ export function VerticalPlayer({
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [commentsEpisodeId, setCommentsEpisodeId] = useState<number | null>(null);
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const viewedIdsRef = useRef<Set<number>>(new Set());
   const prewarmedUrlsRef = useRef<Set<string>>(new Set());
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
   const wheelLockRef = useRef<number>(0);
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const heightRef = useRef<number>(
+    typeof window !== 'undefined' ? window.innerHeight : 800,
+  );
+  const rafIdRef = useRef<number | null>(null);
+  const pendingOffsetRef = useRef<number>(0);
+  const swipeTargetIndexRef = useRef<number | null>(null);
+  const hasMountedTrackRef = useRef<boolean>(false);
 
   const visibleFeed =
     feedMode === 'following'
@@ -108,24 +116,51 @@ export function VerticalPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [goNext, goPrev, drawerOpen, commentsEpisodeId]);
 
-  const applyTrackTransform = useCallback(
-    (offsetPx: number, animate: boolean) => {
+  const applyPixelTransform = useCallback(
+    (targetIndex: number, offsetPx: number, animate: boolean) => {
       const el = trackRef.current;
       if (!el) return;
+      const h =
+        containerRef.current?.clientHeight ||
+        heightRef.current ||
+        window.innerHeight;
+      heightRef.current = h;
       el.style.transition = animate
-        ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
+        ? 'transform 280ms cubic-bezier(0.16, 1, 0.3, 1)'
         : 'none';
-      el.style.transform =
-        offsetPx === 0
-          ? `translate3d(0, -${safeIndex * 100}%, 0)`
-          : `translate3d(0, calc(-${safeIndex * 100}% + ${offsetPx}px), 0)`;
+      const y = Math.round(-targetIndex * h + offsetPx);
+      el.style.transform = `translate3d(0, ${y}px, 0)`;
     },
-    [safeIndex],
+    [],
   );
 
-  useEffect(() => {
-    applyTrackTransform(0, true);
-  }, [applyTrackTransform]);
+  // Keep slide position pixel-locked when WebView resizes (e.g. Telegram expand)
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    heightRef.current = container.clientHeight || window.innerHeight;
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const nextH = entries[0]?.contentRect?.height;
+      if (nextH && Math.abs(nextH - heightRef.current) > 1) {
+        heightRef.current = nextH;
+        applyPixelTransform(safeIndex, 0, false);
+      }
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [safeIndex, applyPixelTransform]);
+
+  useLayoutEffect(() => {
+    if (swipeTargetIndexRef.current === safeIndex) {
+      swipeTargetIndexRef.current = null;
+      hasMountedTrackRef.current = true;
+      return;
+    }
+    const shouldAnimate = hasMountedTrackRef.current;
+    hasMountedTrackRef.current = true;
+    applyPixelTransform(safeIndex, 0, shouldAnimate);
+  }, [safeIndex, applyPixelTransform]);
 
   // Pre-warm upcoming thumbnails, posters, and the next MP4 header chunk
   useEffect(() => {
@@ -160,13 +195,25 @@ export function VerticalPlayer({
     return () => controller.abort();
   }, [safeIndex, visibleFeed]);
 
+  function cancelPendingDragFrame() {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }
+
   function handleTouchStart(e: React.TouchEvent) {
     if (drawerOpen || commentsEpisodeId !== null) return;
     const target = e.target as HTMLElement | null;
     if (target?.tagName === 'INPUT') return;
+    cancelPendingDragFrame();
+    if (containerRef.current?.clientHeight) {
+      heightRef.current = containerRef.current.clientHeight;
+    }
+    swipeTargetIndexRef.current = null;
+    pendingOffsetRef.current = 0;
     touchStartYRef.current = e.touches[0].clientY;
     touchStartTimeRef.current = Date.now();
-    applyTrackTransform(0, false);
   }
 
   function handleTouchMove(e: React.TouchEvent) {
@@ -175,33 +222,52 @@ export function VerticalPlayer({
     // Rubber-band damping at top/bottom bounds
     const atTop = safeIndex === 0 && rawDelta > 0;
     const atBottom = safeIndex >= visibleFeed.length - 1 && rawDelta < 0;
-    applyTrackTransform(atTop || atBottom ? rawDelta * 0.28 : rawDelta, false);
+    pendingOffsetRef.current = atTop || atBottom ? rawDelta * 0.25 : rawDelta;
+
+    if (rafIdRef.current === null) {
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (touchStartYRef.current !== null) {
+          applyPixelTransform(safeIndex, pendingOffsetRef.current, false);
+        }
+      });
+    }
   }
 
   function handleTouchEnd(e: React.TouchEvent) {
     if (touchStartYRef.current === null) return;
+    cancelPendingDragFrame();
     const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
     const elapsed = Date.now() - touchStartTimeRef.current;
     touchStartYRef.current = null;
 
+    const h = heightRef.current || 640;
+    const threshold = Math.min(72, h * 0.16);
     const isSwipe =
-      Math.abs(deltaY) >= 48 || (Math.abs(deltaY) >= 24 && elapsed < 220);
+      Math.abs(deltaY) >= threshold || (Math.abs(deltaY) >= 20 && elapsed < 250);
     if (!isSwipe) {
-      applyTrackTransform(0, true);
+      applyPixelTransform(safeIndex, 0, true);
       return;
     }
-    if (deltaY > 0) {
-      if (safeIndex < visibleFeed.length - 1) goNext();
-      else applyTrackTransform(0, true);
+    if (deltaY > 0 && safeIndex < visibleFeed.length - 1) {
+      const nextIdx = safeIndex + 1;
+      swipeTargetIndexRef.current = nextIdx;
+      applyPixelTransform(nextIdx, 0, true);
+      goNext();
+    } else if (deltaY < 0 && safeIndex > 0) {
+      const prevIdx = safeIndex - 1;
+      swipeTargetIndexRef.current = prevIdx;
+      applyPixelTransform(prevIdx, 0, true);
+      goPrev();
     } else {
-      if (safeIndex > 0) goPrev();
-      else applyTrackTransform(0, true);
+      applyPixelTransform(safeIndex, 0, true);
     }
   }
 
   function handleTouchCancel() {
+    cancelPendingDragFrame();
     touchStartYRef.current = null;
-    applyTrackTransform(0, true);
+    applyPixelTransform(safeIndex, 0, true);
   }
 
   function handleWheel(e: React.WheelEvent) {
@@ -243,6 +309,7 @@ export function VerticalPlayer({
 
   return (
     <div
+      ref={containerRef}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -328,17 +395,28 @@ export function VerticalPlayer({
           ref={trackRef}
           className="h-full w-full will-change-transform"
           style={{
-            transform: `translate3d(0, -${safeIndex * 100}%, 0)`,
+            backfaceVisibility: 'hidden',
+            WebkitBackfaceVisibility: 'hidden',
           }}
         >
           {visibleFeed.map((item, idx) => {
             const isActive = idx === safeIndex;
             const shouldLoad = Math.abs(idx - safeIndex) <= 1;
             if (!shouldLoad) {
-              return <div key={item.id} className="h-full w-full shrink-0 bg-black" />;
+              return (
+                <div
+                  key={item.id}
+                  className="h-full w-full shrink-0 bg-black"
+                  style={{ contain: 'layout paint' }}
+                />
+              );
             }
             return (
-              <div key={item.id} className="h-full w-full shrink-0">
+              <div
+                key={item.id}
+                className="h-full w-full shrink-0"
+                style={{ contain: 'layout paint' }}
+              >
                 <VideoSlide
                   item={item}
                   lang={lang}
