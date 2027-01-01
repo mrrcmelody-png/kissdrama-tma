@@ -1,10 +1,7 @@
 import Hls from 'hls.js';
 import {
-  Bookmark,
   Check,
-  Forward,
   Heart,
-  Layers,
   Pause,
   Play,
   Plus,
@@ -328,101 +325,124 @@ export function VideoSlide({
         onClick={(e) => e.stopPropagation()}
         className="absolute right-2.5 bottom-4 z-30 flex flex-col items-center gap-4"
       >
-        {/* Drama Avatar + Follow (+) Badge */}
-        <div className="relative mb-1">
+        {/* Drama Avatar with Cyan/Blue Gradient Story Ring + Pink (+) Badge */}
+        <div className="relative mb-1.5">
           <button
             type="button"
             onClick={() => onOpenDramaDetail(item.drama_id)}
-            className="block h-12 w-12 overflow-hidden rounded-full ring-2 ring-white shadow-lg active:scale-95"
+            className="block rounded-full bg-gradient-to-tr from-[#0099ff] via-[#25F4EE] to-[#20e89e] p-[2.5px] shadow-lg active:scale-95"
             title={dramaTitle}
           >
-            <img
-              src={item.drama_poster_url}
-              alt={dramaTitle}
-              className="h-full w-full object-cover"
-            />
+            <span className="block h-11 w-11 overflow-hidden rounded-full bg-black ring-2 ring-white">
+              <img
+                src={item.drama_poster_url}
+                alt={dramaTitle}
+                className="h-full w-full object-cover"
+              />
+            </span>
           </button>
           <button
             type="button"
             onClick={() => onToggleFavorite(item.drama_id)}
-            className={`absolute -bottom-1.5 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full text-white shadow transition-colors ${
+            className={`absolute -bottom-2 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full text-white shadow-md transition-colors ${
               item.is_favorite_drama ? 'bg-emerald-500' : 'bg-[#FE2C55]'
             }`}
             aria-label={strings.save}
           >
             {item.is_favorite_drama ? (
-              <Check className="h-3 w-3 stroke-[3]" />
+              <Check className="h-3 w-3 stroke-[3.2]" />
             ) : (
-              <Plus className="h-3.5 w-3.5 stroke-[3]" />
+              <Plus className="h-3.5 w-3.5 stroke-[3.2]" />
             )}
           </button>
         </div>
 
-        {/* Heart Like */}
+        {/* Heart Like (Chunky Solid SVG) */}
         <button
           type="button"
           onClick={() => onLike(item)}
           className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
-          <Heart
-            className={`h-8 w-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
-              item.is_liked
-                ? 'fill-[#FE2C55] text-[#FE2C55]'
-                : 'fill-white/95 text-white'
+          <svg
+            viewBox="0 0 36 36"
+            className={`h-9 w-9 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
+              item.is_liked ? 'text-[#FE2C55]' : 'text-white/95'
             }`}
-          />
-          <span className="text-[11px] font-bold text-white drop-shadow">
+            fill="currentColor"
+          >
+            <path d="M18 32.2c-.5 0-1-.2-1.4-.5C11 26.8 4 21 4 13.5 4 8.7 7.8 5 12.4 5c2.5 0 4.5 1.2 5.6 2.8C19.1 6.2 21.1 5 23.6 5 28.2 5 32 8.7 32 13.5c0 7.5-7 13.3-12.6 18.2-.4.3-.9.5-1.4.5Z" />
+          </svg>
+          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
             {formatCount(item.likes_count)}
           </span>
         </button>
 
-        {/* Episodes Drawer */}
+        {/* Episodes Bubble (TikTok 3-dot Speech Bubble) */}
         <button
           type="button"
           onClick={() => onOpenEpisodes(item.drama_id, item.episode_number)}
           className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
-          <Layers className="h-8 w-8 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]" />
-          <span className="text-[11px] font-bold text-white drop-shadow">
+          <svg
+            viewBox="0 0 36 36"
+            className="h-9 w-9 text-white/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
+          >
+            <path
+              fill="currentColor"
+              d="M18 5C10.3 5 4 10.2 4 16.7c0 3.3 1.6 6.2 4.3 8.3-.4 2-1.3 4.2-2.2 5.4-.3.4 0 1 .5.9 2.3-.3 5.2-1.4 7-2.7 1.4.4 2.9.6 4.4.6 7.7 0 14-5.2 14-11.7S25.7 5 18 5Z"
+            />
+            <circle cx="12.2" cy="16.8" r="1.9" fill="#18181b" />
+            <circle cx="18" cy="16.8" r="1.9" fill="#18181b" />
+            <circle cx="23.8" cy="16.8" r="1.9" fill="#18181b" />
+          </svg>
+          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
             {item.episode_number}/{item.drama_total_episodes}
           </span>
         </button>
 
-        {/* Bookmark / Save */}
+        {/* Bookmark / Save (Chunky Solid SVG) */}
         <button
           type="button"
           onClick={() => onToggleFavorite(item.drama_id)}
           className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
-          <Bookmark
-            className={`h-8 w-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
-              item.is_favorite_drama
-                ? 'fill-[#FACE15] text-[#FACE15]'
-                : 'fill-white/95 text-white'
+          <svg
+            viewBox="0 0 36 36"
+            className={`h-9 w-9 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
+              item.is_favorite_drama ? 'text-[#FACE15]' : 'text-white/95'
             }`}
-          />
-          <span className="text-[11px] font-bold text-white drop-shadow">
+            fill="currentColor"
+          >
+            <path d="M9.5 5.5A2.5 2.5 0 0 1 12 3h12a2.5 2.5 0 0 1 2.5 2.5v25.6c0 1.1-1.2 1.7-2.1 1.1L18 27.6l-6.4 4.6c-.9.6-2.1 0-2.1-1.1V5.5Z" />
+          </svg>
+          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
             {item.is_favorite_drama ? strings.saved : strings.save}
           </span>
         </button>
 
-        {/* Share */}
+        {/* Share (Curved TikTok Arrow) */}
         <button
           type="button"
           onClick={() => onShare(item)}
           className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
-          <Forward className="h-8 w-8 fill-white/95 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]" />
-          <span className="text-[11px] font-bold text-white drop-shadow">
-            {strings.share}
+          <svg
+            viewBox="0 0 36 36"
+            className="h-9 w-9 text-white/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
+            fill="currentColor"
+          >
+            <path d="M21.2 6.8c-.7-.6-1.7-.1-1.7.8v5.1C11.4 13.4 6.2 18.8 5 27.4c-.1.9 1 1.4 1.6.7 3.2-3.8 7.5-5.5 12.9-5.6v5c0 .9 1 1.4 1.7.8l10.6-9.6c.5-.4.5-1.2 0-1.6L21.2 6.8Z" />
+          </svg>
+          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
+            {formatCount(item.views_count)}
           </span>
         </button>
 
-        {/* Spinning Poster Disc */}
+        {/* Spinning Circular Disc */}
         <button
           type="button"
           onClick={() => onOpenDramaDetail(item.drama_id)}
-          className={`mt-1 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-tr from-zinc-900 via-zinc-700 to-zinc-900 p-2 ring-2 ring-zinc-600/80 ${
+          className={`mt-1 h-11 w-11 overflow-hidden rounded-full ring-2 ring-white/85 shadow-lg ${
             isActive && !paused ? 'animate-spin-slow' : ''
           }`}
           aria-label={dramaTitle}
@@ -430,7 +450,7 @@ export function VideoSlide({
           <img
             src={item.drama_poster_url}
             alt=""
-            className="h-full w-full rounded-full object-cover"
+            className="h-full w-full object-cover"
           />
         </button>
       </div>
