@@ -371,10 +371,20 @@ export function DiscoverView({
                 (item.photo_urls && item.photo_urls.length > 0) ||
                 item.stream_type === 'photo';
               const isWatched = watchedSet.has(item.id);
-              const captionText =
-                (lang === 'km' ? item.caption_km : item.caption_en) ||
-                (lang === 'km' ? item.title_km : item.title_en) ||
-                (lang === 'km' ? item.drama_title_km : item.drama_title_en);
+              const epTitle = (
+                lang === 'km' ? item.title_km : item.title_en
+              ).trim();
+              const epCaption = (
+                lang === 'km' ? item.caption_km : item.caption_en
+              ).trim();
+              const dramaTitle = (
+                lang === 'km' ? item.drama_title_km : item.drama_title_en
+              ).trim();
+              const hasDistinctCaption =
+                Boolean(epTitle) &&
+                Boolean(epCaption) &&
+                epTitle.toLowerCase() !== epCaption.toLowerCase();
+              const altText = epTitle || epCaption || dramaTitle;
 
               const topBadge = item.is_favorite_drama
                 ? 'Following'
@@ -401,7 +411,7 @@ export function DiscoverView({
                       videoUrl={item.video_url}
                       fallbackUrl={item.thumbnail_url || item.drama_poster_url}
                       streamType={item.stream_type}
-                      alt={captionText}
+                      alt={altText}
                     />
 
                     {topBadge && (
@@ -420,9 +430,19 @@ export function DiscoverView({
                     </span>
                   </div>
 
-                  {/* 2-Line Caption */}
-                  <p className="mt-1.5 line-clamp-2 text-[13px] font-medium leading-snug text-neutral-900">
-                    {captionText}
+                  {/* 2-Line Video Title + Caption */}
+                  <p className="mt-1.5 line-clamp-2 text-[13px] leading-snug text-neutral-800">
+                    {hasDistinctCaption ? (
+                      <>
+                        <span className="font-bold text-black">{epTitle}</span>
+                        {' · '}
+                        {epCaption}
+                      </>
+                    ) : epTitle ? (
+                      <span className="font-bold text-black">{epTitle}</span>
+                    ) : (
+                      epCaption || dramaTitle
+                    )}
                   </p>
 
                   {/* Creator avatar + name + Likes footer */}
