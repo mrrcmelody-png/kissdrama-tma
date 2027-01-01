@@ -53,7 +53,7 @@ export function AdminModal({
 
   // Admin Public Profile
   const [profName, setProfName] = useState('');
-  const [profUsername, setProfUsername] = useState('');
+  const [profChatUrl, setProfChatUrl] = useState('https://t.me/EE_LinFaa');
   const [profPhotoUrl, setProfPhotoUrl] = useState('');
   const [profBio, setProfBio] = useState('');
   const [profNote, setProfNote] = useState('');
@@ -93,7 +93,12 @@ export function AdminModal({
         setNotifiableUsers(res.notifiableUsers || 0);
         if (res.adminProfile) {
           setProfName(res.adminProfile.name || '');
-          setProfUsername(res.adminProfile.username || '');
+          setProfChatUrl(
+            res.adminProfile.chat_url ||
+              (res.adminProfile.username
+                ? `https://t.me/${res.adminProfile.username}`
+                : 'https://t.me/EE_LinFaa'),
+          );
           setProfPhotoUrl(res.adminProfile.photo_url || '');
           setProfBio(res.adminProfile.bio || '');
           setProfNote(res.adminProfile.note || '');
@@ -239,7 +244,7 @@ export function AdminModal({
       await adminUpdateProfile(
         {
           name: profName.trim(),
-          username: profUsername.replace(/^@/, '').trim(),
+          chat_url: profChatUrl.trim() || 'https://t.me/EE_LinFaa',
           photo_url: profPhotoUrl.trim(),
           bio: profBio.trim(),
           note: profNote.trim(),
@@ -396,12 +401,12 @@ export function AdminModal({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-white/75">
-                    Telegram Username (សម្រាប់ User ចុចឆាតផ្ទាល់)
+                    Link Admin (សម្រាប់ User ចុចឆាតផ្ទាល់)
                   </label>
                   <input
-                    value={profUsername}
-                    onChange={(e) => setProfUsername(e.target.value)}
-                    placeholder="username (without @)"
+                    value={profChatUrl}
+                    onChange={(e) => setProfChatUrl(e.target.value)}
+                    placeholder="https://t.me/EE_LinFaa"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
                   />
                 </div>

@@ -196,6 +196,47 @@ export function upsertUser(db, profile) {
   );
 }
 
+function parseAdminChatTarget(rawUrl, rawUsername) {
+  const DEFAULT_HANDLE = 'EE_LinFaa';
+  const inputUrl = String(rawUrl || '').trim();
+  const inputUser = String(rawUsername || '').trim();
+
+  let chatUrl = '';
+  let handle = '';
+
+  if (inputUrl) {
+    if (inputUrl.startsWith('https://') || inputUrl.startsWith('http://')) {
+      chatUrl = inputUrl;
+    } else if (/^(?:www\.)?(?:t\.me|telegram\.me)\//i.test(inputUrl)) {
+      chatUrl = `https://${inputUrl.replace(/^www\./i, '')}`;
+    } else {
+      handle = inputUrl.replace(/^@/, '').trim();
+      if (handle) chatUrl = `https://t.me/${handle}`;
+    }
+  }
+
+  if (chatUrl && !handle) {
+    const m = chatUrl.match(/^https?:\/\/(?:t\.me|telegram\.me)\/([^/?#]+)/i);
+    if (m && m[1] && !m[1].startsWith('+')) {
+      handle = m[1].replace(/^@/, '');
+    }
+  }
+
+  if (!handle && inputUser) {
+    if (inputUser.startsWith('https://') || inputUser.startsWith('http://')) {
+      chatUrl = chatUrl || inputUser;
+      const m = inputUser.match(/^https?:\/\/(?:t\.me|telegram\.me)\/([^/?#]+)/i);
+      if (m && m[1]) handle = m[1].replace(/^@/, '');
+    } else {
+      handle = inputUser.replace(/^@/, '').trim();
+    }
+  }
+
+  const finalHandle = handle || DEFAULT_HANDLE;
+  const finalChatUrl = chatUrl || `https://t.me/${finalHandle}`;
+  return { handle: finalHandle, chatUrl: finalChatUrl };
+}
+
 /**
  * Resolve public Admin profile for the intimate Profile header & direct chat CTA.
  */
@@ -228,14 +269,10 @@ export function getAdminPublicProfile(db, config) {
     .prepare('SELECT COALESCE(SUM(likes_count), 0) AS total FROM episodes')
     .get();
 
-  const rawHandle = String(
-    saved.username ||
-      tgAdminUser?.username ||
-      config?.botUsername ||
-      'kissdrama',
-  )
-    .replace(/^@/, '')
-    .trim();
+  const { handle, chatUrl } = parseAdminChatTarget(
+    saved.chat_url,
+    saved.username || tgAdminUser?.username || '',
+  );
 
   const fallbackTgName = tgAdminUser
     ? `${tgAdminUser.first_name}${tgAdminUser.last_name ? ` ${tgAdminUser.last_name}` : ''}`
@@ -246,21 +283,15 @@ export function getAdminPublicProfile(db, config) {
     Number(saved.followers_count) || 128_400,
   );
 
-  const chatHandle = String(
-    saved.username || tgAdminUser?.username || config?.botUsername || '',
-  )
-    .replace(/^@/, '')
-    .trim();
-
   return {
     name: String(saved.name || fallbackTgName || 'KissDrama').trim(),
-    username: rawHandle || 'kissdrama',
+    username: handle,
     photo_url: saved.photo_url || tgAdminUser?.photo_url || null,
     bio: String(saved.bio || 'ឆាតមកបងៗ 🌹🦋🍒').trim(),
     note: String(saved.note || 'ឆាតមកអូន 😘').trim(),
     followers_count: baseFollowers + (notifyRow?.cnt || 0),
     likes_count: 158_000 + (likesRow?.total || 0),
-    chat_url: chatHandle ? `https://t.me/${chatHandle}` : null,
+    chat_url: chatUrl,
   };
 }
 
@@ -276,15 +307,27 @@ export function saveAdminPublicProfile(db, input) {
     }
   })();
 
+  const hasChatUrlInput = typeof input.chat_url === 'string';
+  const hasUsernameInput = typeof input.username === 'string';
+  const rawChatUrl = hasChatUrlInput
+    ? input.chat_url.trim().slice(0, 300)
+    : existing.chat_url || '';
+  const rawUsername = hasUsernameInput
+    ? input.username.trim().slice(0, 100)
+    : existing.username || '';
+
+  const parsed =
+    rawChatUrl || rawUsername
+      ? parseAdminChatTarget(rawChatUrl, rawUsername)
+      : { handle: '', chatUrl: '' };
+
   const next = {
     name:
       typeof input.name === 'string' && input.name.trim()
         ? input.name.trim().slice(0, 60)
         : existing.name || '',
-    username:
-      typeof input.username === 'string'
-        ? input.username.replace(/^@/, '').trim().slice(0, 64)
-        : existing.username || '',
+    username: parsed.handle,
+    chat_url: rawChatUrl ? parsed.chatUrl : hasChatUrlInput ? '' : existing.chat_url || '',
     photo_url:
       typeof input.photo_url === 'string'
         ? input.photo_url.trim().slice(0, 500)

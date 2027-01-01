@@ -94,7 +94,9 @@ export function ProfileView({
   const adminName = adminProfile?.name || 'KissDrama';
   const adminHandle = adminProfile?.username
     ? `@${adminProfile.username.replace(/^@/, '')}`
-    : '@kissdrama';
+    : '@EE_LinFaa';
+  const adminChatUrl =
+    adminProfile?.chat_url || `https://t.me/${adminHandle.replace(/^@/, '')}`;
   const adminBio = adminProfile?.bio || strings.defaultBio;
   const bubbleNote = userNote || adminProfile?.note || 'ឆាតមកអូន 😘';
   const adminFollowersCount = Math.max(
@@ -122,16 +124,7 @@ export function ProfileView({
 
   function handleChatAdmin() {
     triggerHaptic('medium');
-    if (adminProfile?.chat_url) {
-      openTelegramChatUrl(adminProfile.chat_url);
-      return;
-    }
-    const clean = (adminProfile?.username || '').replace(/^@/, '').trim();
-    if (clean && clean !== 'kissdrama') {
-      openTelegramChatUrl(`https://t.me/${clean}`);
-      return;
-    }
-    onOpenShareProfile();
+    openTelegramChatUrl(adminChatUrl);
   }
 
   function openNoteModal() {

@@ -236,6 +236,7 @@ export function adminUpdateProfile(
   payload: {
     name?: string;
     username?: string;
+    chat_url?: string;
     photo_url?: string;
     bio?: string;
     note?: string;

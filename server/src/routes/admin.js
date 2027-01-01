@@ -129,6 +129,13 @@ export function createAdminRouter(db, config, store = null) {
     if (body.photo_url && !isSafeMediaUrl(String(body.photo_url))) {
       return res.status(400).json({ error: 'Valid photo_url required' });
     }
+    if (
+      body.chat_url &&
+      String(body.chat_url).includes('://') &&
+      !isSafeMediaUrl(String(body.chat_url))
+    ) {
+      return res.status(400).json({ error: 'Valid http(s) chat_url required' });
+    }
     saveAdminPublicProfile(db, body);
     store?.markStateDirty();
     triggerR2Sync();
