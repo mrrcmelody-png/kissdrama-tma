@@ -32,6 +32,7 @@ export function initDatabase(dbPath) {
       photo_url TEXT,
       language_code TEXT DEFAULT 'km',
       is_dev INTEGER NOT NULL DEFAULT 0,
+      can_notify INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -137,10 +138,14 @@ export function initDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_comments_episode ON episode_comments(episode_id, created_at DESC);
   `);
 
-  // Safe migration for existing SQLite files missing comments_count
+  // Safe migration for existing SQLite files missing columns
   const epCols = db.prepare('PRAGMA table_info(episodes)').all();
   if (!epCols.some((c) => c.name === 'comments_count')) {
     db.exec('ALTER TABLE episodes ADD COLUMN comments_count INTEGER NOT NULL DEFAULT 0;');
+  }
+  const userCols = db.prepare('PRAGMA table_info(users)').all();
+  if (!userCols.some((c) => c.name === 'can_notify')) {
+    db.exec('ALTER TABLE users ADD COLUMN can_notify INTEGER NOT NULL DEFAULT 0;');
   }
 
   return db;
@@ -151,17 +156,19 @@ export function initDatabase(dbPath) {
  */
 export function upsertUser(db, profile) {
   const telegramId = String(profile.telegram_id);
+  const canNotify = profile.can_notify ? 1 : 0;
   const stmt = db.prepare(`
-    INSERT INTO users (telegram_id, username, first_name, last_name, photo_url, language_code, is_dev, last_seen_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    INSERT INTO users (telegram_id, username, first_name, last_name, photo_url, language_code, is_dev, can_notify, last_seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(telegram_id) DO UPDATE SET
       username = COALESCE(excluded.username, users.username),
       first_name = COALESCE(excluded.first_name, users.first_name),
       last_name = excluded.last_name,
       photo_url = COALESCE(excluded.photo_url, users.photo_url),
       language_code = COALESCE(excluded.language_code, users.language_code),
+      can_notify = MAX(users.can_notify, excluded.can_notify),
       last_seen_at = datetime('now')
-    RETURNING id, telegram_id, username, first_name, last_name, photo_url, language_code, is_dev, created_at, last_seen_at
+    RETURNING id, telegram_id, username, first_name, last_name, photo_url, language_code, is_dev, can_notify, created_at, last_seen_at
   `);
   return stmt.get(
     telegramId,
@@ -171,5 +178,6 @@ export function upsertUser(db, profile) {
     profile.photo_url ?? null,
     profile.language_code || 'km',
     profile.is_dev ? 1 : 0,
+    canNotify,
   );
 }

@@ -121,8 +121,8 @@ export function importCatalogSnapshot(db, snapshot) {
   const insertUser = db.prepare(`
     INSERT OR IGNORE INTO users (
       id, telegram_id, username, first_name, last_name,
-      photo_url, language_code, is_dev, created_at, last_seen_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      photo_url, language_code, is_dev, can_notify, created_at, last_seen_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertDrama = db.prepare(`
@@ -190,6 +190,7 @@ export function importCatalogSnapshot(db, snapshot) {
         u.photo_url ?? null,
         u.language_code || 'km',
         u.is_dev ? 1 : 0,
+        u.can_notify ? 1 : 0,
         u.created_at || new Date().toISOString(),
         u.last_seen_at || new Date().toISOString(),
       );

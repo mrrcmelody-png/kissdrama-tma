@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import { broadcastNewRelease } from '../bot/telegramBot.js';
 import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import {
   createR2PresignedPutUrl,
@@ -80,11 +81,44 @@ export function createAdminRouter(db, config, store = null) {
     return next();
   }
 
+  function triggerBroadcast(drama, episode = null) {
+    if (!config.botToken || !config.webAppUrl?.startsWith('https://')) {
+      return 0;
+    }
+    const count = db
+      .prepare(
+        'SELECT COUNT(*) AS cnt FROM users WHERE can_notify = 1 AND is_dev = 0',
+      )
+      .get().cnt;
+    if (count > 0 && !config.r2?.skipNetworkSync) {
+      broadcastNewRelease({
+        db,
+        botToken: config.botToken,
+        webAppUrl: config.webAppUrl,
+        drama,
+        episode,
+        store,
+      }).catch((err) => {
+        console.error('[broadcast] error:', err.message);
+      });
+    }
+    return count;
+  }
+
   router.get('/status', (req, res) => {
+    const canManage = isAuthorized(req);
+    const notifiableUsers = canManage
+      ? db
+          .prepare(
+            'SELECT COUNT(*) AS cnt FROM users WHERE can_notify = 1 AND is_dev = 0',
+          )
+          .get().cnt
+      : 0;
     res.json({
-      canManage: isAuthorized(req),
+      canManage,
       requiresKey: Boolean(config.adminKey) || config.isProd,
       r2Configured: Boolean(config.r2?.enabled),
+      notifiableUsers,
     });
   });
 
@@ -172,7 +206,9 @@ export function createAdminRouter(db, config, store = null) {
       .get(Number(info.lastInsertRowid));
     store?.invalidateCatalog();
     triggerR2Sync();
+    const notifiedUsers = body.notify_users ? triggerBroadcast(created, null) : 0;
     return res.status(201).json({
+      notifiedUsers,
       drama: {
         ...created,
         tags: tagsInput,
@@ -214,7 +250,7 @@ export function createAdminRouter(db, config, store = null) {
     }
 
     const drama = db
-      .prepare('SELECT id, poster_url FROM dramas WHERE id = ?')
+      .prepare('SELECT id, title_en, title_km, genre, poster_url FROM dramas WHERE id = ?')
       .get(dramaId);
     if (!drama) {
       return res.status(404).json({ error: 'Drama not found' });
@@ -274,7 +310,10 @@ export function createAdminRouter(db, config, store = null) {
         .get(Number(info.lastInsertRowid));
       store?.invalidateCatalog();
       triggerR2Sync();
-      return res.status(201).json({ episode });
+      const notifiedUsers = body.notify_users
+        ? triggerBroadcast(drama, episode)
+        : 0;
+      return res.status(201).json({ episode, notifiedUsers });
     } catch (err) {
       db.exec('ROLLBACK');
       if (String(err.message).includes('UNIQUE')) {

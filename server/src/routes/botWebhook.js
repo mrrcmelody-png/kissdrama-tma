@@ -10,7 +10,7 @@ function timingSafeMatch(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function createBotWebhookRouter(config) {
+export function createBotWebhookRouter(config, db = null, store = null) {
   const router = express.Router();
 
   /**
@@ -29,12 +29,13 @@ export function createBotWebhookRouter(config) {
       return res.status(401).json({ error: 'Invalid webhook secret token' });
     }
 
-    // Respond 200 OK immediately so Telegram never retries due to slow I/O
     res.json({ ok: true });
 
     handleTelegramUpdate(req.body, {
       botToken: config.botToken,
       webAppUrl: config.webAppUrl,
+      db,
+      store,
     }).catch((err) => {
       console.error('[bot] webhook update error:', err.message);
     });

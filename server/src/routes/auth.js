@@ -72,5 +72,23 @@ export function createAuthRouter(db, config, store = null) {
     return res.json({ user: req.user });
   });
 
+  /**
+   * POST /api/auth/notify-permission
+   * Body: { allowed: boolean }
+   * Persists Telegram write-access permission granted by the user via + Follow.
+   */
+  router.post('/notify-permission', (req, res) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    const allowed = Boolean(req.body?.allowed);
+    db.prepare('UPDATE users SET can_notify = ? WHERE id = ?').run(
+      allowed ? 1 : 0,
+      req.user.id,
+    );
+    store?.markStateDirty();
+    return res.json({ ok: true, can_notify: allowed });
+  });
+
   return router;
 }

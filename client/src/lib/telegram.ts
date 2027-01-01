@@ -1,6 +1,7 @@
 interface TelegramWebApp {
   initData: string;
   initDataUnsafe?: {
+    start_param?: string;
     user?: {
       id: number;
       first_name: string;
@@ -17,6 +18,7 @@ interface TelegramWebApp {
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
+  requestWriteAccess?: (callback?: (allowed: boolean) => void) => void;
   HapticFeedback?: {
     impactOccurred: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
     notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
@@ -114,4 +116,63 @@ export async function shareShot(title: string, dramaId: number, episodeNum: numb
     return true;
   }
   return false;
+}
+
+export function requestTelegramWriteAccess(): Promise<boolean> {
+  const tg = getTelegramWebApp();
+  if (!tg || typeof tg.requestWriteAccess !== 'function') {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(false);
+      }
+    }, 15_000);
+    try {
+      tg.requestWriteAccess?.((allowed) => {
+        if (!settled) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(Boolean(allowed));
+        }
+      });
+    } catch {
+      if (!settled) {
+        settled = true;
+        window.clearTimeout(timer);
+        resolve(false);
+      }
+    }
+  });
+}
+
+export function getLaunchTarget(): {
+  dramaId?: number;
+  episodeNumber?: number;
+} {
+  const params = new URLSearchParams(window.location.search);
+  const qDrama = params.get('drama') ? Number(params.get('drama')) : undefined;
+  const qEp = params.get('ep') ? Number(params.get('ep')) : undefined;
+  if (qDrama && Number.isInteger(qDrama)) {
+    return {
+      dramaId: qDrama,
+      episodeNumber: qEp && Number.isInteger(qEp) ? qEp : undefined,
+    };
+  }
+
+  const startParam =
+    getTelegramWebApp()?.initDataUnsafe?.start_param ||
+    params.get('tgWebAppStartParam') ||
+    '';
+  const match = /^d(\d+)(?:_e(\d+))?$/i.exec(startParam.trim());
+  if (match) {
+    return {
+      dramaId: Number(match[1]),
+      episodeNumber: match[2] ? Number(match[2]) : undefined,
+    };
+  }
+  return {};
 }

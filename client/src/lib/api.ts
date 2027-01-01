@@ -47,6 +47,16 @@ export async function authenticateTelegram(initData: string): Promise<{
   return result;
 }
 
+export function saveNotifyPermission(allowed: boolean) {
+  return apiFetch<{ ok: boolean; can_notify: boolean }>(
+    '/api/auth/notify-permission',
+    {
+      method: 'POST',
+      body: JSON.stringify({ allowed }),
+    },
+  );
+}
+
 export function getDramas(params?: {
   genre?: string;
   q?: string;
@@ -160,6 +170,7 @@ export function getAdminStatus(adminKey?: string) {
     canManage: boolean;
     requiresKey: boolean;
     r2Configured: boolean;
+    notifiableUsers: number;
   }>('/api/admin/status', {
     headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
   });
@@ -234,10 +245,11 @@ export function adminCreateDrama(
     poster_url: string;
     is_featured: boolean;
     is_hot: boolean;
+    notify_users?: boolean;
   },
   adminKey?: string,
 ) {
-  return apiFetch<{ drama: Drama }>('/api/admin/dramas', {
+  return apiFetch<{ drama: Drama; notifiedUsers?: number }>('/api/admin/dramas', {
     method: 'POST',
     headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
     body: JSON.stringify(payload),
@@ -261,14 +273,18 @@ export function adminAddEpisode(
     caption_km: string;
     video_url: string;
     duration_sec: number;
+    notify_users?: boolean;
   },
   adminKey?: string,
 ) {
-  return apiFetch<{ episode: Episode }>(`/api/admin/dramas/${dramaId}/episodes`, {
-    method: 'POST',
-    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
-    body: JSON.stringify(payload),
-  });
+  return apiFetch<{ episode: Episode; notifiedUsers?: number }>(
+    `/api/admin/dramas/${dramaId}/episodes`,
+    {
+      method: 'POST',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function adminDeleteEpisode(episodeId: number, adminKey?: string) {

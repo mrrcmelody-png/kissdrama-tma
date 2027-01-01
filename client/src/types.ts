@@ -10,6 +10,7 @@ export interface User {
   photo_url: string | null;
   language_code: string;
   is_dev: number | boolean;
+  can_notify?: number | boolean;
 }
 
 export interface Drama {

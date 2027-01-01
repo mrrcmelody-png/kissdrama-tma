@@ -48,7 +48,7 @@ export function createApp(db, config) {
       if (payload?.uid) {
         const user = db
           .prepare(
-            'SELECT id, telegram_id, username, first_name, last_name, photo_url, language_code, is_dev FROM users WHERE id = ?',
+            'SELECT id, telegram_id, username, first_name, last_name, photo_url, language_code, is_dev, can_notify FROM users WHERE id = ?',
           )
           .get(payload.uid);
         if (user) {
@@ -79,7 +79,7 @@ export function createApp(db, config) {
   });
 
   // Bot webhook is verified by X-Telegram-Bot-Api-Secret-Token
-  app.use('/api/bot', createBotWebhookRouter(config));
+  app.use('/api/bot', createBotWebhookRouter(config, db, store));
 
   app.use('/api/', generalLimiter);
   app.use('/api/auth', authLimiter, createAuthRouter(db, config, store));

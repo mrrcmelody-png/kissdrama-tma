@@ -13,11 +13,17 @@ import {
   getFavorites,
   getShotsFeed,
   getWatchHistory,
+  saveNotifyPermission,
   toggleDramaFavorite,
   toggleEpisodeLike,
 } from './lib/api';
 import { t } from './lib/i18n';
-import { initTelegramWebApp, triggerHaptic } from './lib/telegram';
+import {
+  getLaunchTarget,
+  initTelegramWebApp,
+  requestTelegramWriteAccess,
+  triggerHaptic,
+} from './lib/telegram';
 import type {
   Drama,
   FeedItem,
@@ -81,9 +87,9 @@ export function App() {
   useEffect(() => {
     if (!authReady) return;
 
-    const params = new URLSearchParams(window.location.search);
-    const linkDramaId = params.get('drama') ? Number(params.get('drama')) : undefined;
-    const linkEpNum = params.get('ep') ? Number(params.get('ep')) : undefined;
+    const target = getLaunchTarget();
+    const linkDramaId = target.dramaId;
+    const linkEpNum = target.episodeNumber;
 
     setFeedLoading(true);
     getShotsFeed(linkDramaId)
@@ -220,8 +226,29 @@ export function App() {
       if (tab === 'mylist') {
         refreshMyList();
       }
+      // Ask for Telegram notification permission when user taps + Follow
+      if (res.is_favorite && user && !user.can_notify) {
+        requestTelegramWriteAccess().then((allowed) => {
+          if (allowed) {
+            saveNotifyPermission(true)
+              .then(() =>
+                setUser((prev) => (prev ? { ...prev, can_notify: true } : prev)),
+              )
+              .catch(() => {});
+          }
+        });
+      }
     } catch {
       // Ignore unauthenticated error
+    }
+  }
+
+  async function handleEnableFollowAlerts() {
+    triggerHaptic('medium');
+    const allowed = await requestTelegramWriteAccess();
+    if (allowed) {
+      await saveNotifyPermission(true).catch(() => {});
+      setUser((prev) => (prev ? { ...prev, can_notify: true } : prev));
     }
   }
 
@@ -345,6 +372,7 @@ export function App() {
             autoPlayNext={autoPlayNext}
             onChangeLang={setLang}
             onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
+            onRequestFollowAlerts={handleEnableFollowAlerts}
             onOpenAdmin={() => setAdminOpen(true)}
           />
         )}

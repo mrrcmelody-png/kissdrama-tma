@@ -62,6 +62,8 @@ if (config.botMode === 'webhook') {
   botPoller = startTelegramBotPoller({
     botToken: config.botToken,
     webAppUrl: config.webAppUrl,
+    db,
+    store: app.locals.store,
   });
 }
 

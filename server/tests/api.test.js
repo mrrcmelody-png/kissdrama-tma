@@ -400,6 +400,33 @@ test('KissDrama REST API end-to-end flow', async (t) => {
     { method: 'DELETE', headers: authHeaders },
   );
   assert.equal((await delCommentRes.json()).totalCount, 0);
+
+  // 13. Notification write-access permission & Admin notifiableUsers count
+  const permRes = await fetch(`${baseUrl}/api/auth/notify-permission`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ allowed: true }),
+  });
+  assert.equal(permRes.status, 200);
+  assert.equal((await permRes.json()).can_notify, true);
+
+  const adminStatusWithFollower = await fetch(`${baseUrl}/api/admin/status`, {
+    headers: adminHeaders,
+  });
+  assert.equal((await adminStatusWithFollower.json()).notifiableUsers, 1);
+
+  const notifyDramaRes = await fetch(`${baseUrl}/api/admin/dramas`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title_en: 'Notified Drama',
+      synopsis_en: 'Notify test',
+      notify_users: true,
+    }),
+  });
+  assert.equal(notifyDramaRes.status, 201);
+  const notifyDramaPayload = await notifyDramaRes.json();
+  assert.equal(notifyDramaPayload.notifiedUsers, 1);
 });
 
 test('createRateLimiter blocks requests over limit with 429 and Retry-After', () => {

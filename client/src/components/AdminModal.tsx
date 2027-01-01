@@ -45,6 +45,8 @@ export function AdminModal({
   const [canManage, setCanManage] = useState(false);
   const [requiresKey, setRequiresKey] = useState(false);
   const [r2Configured, setR2Configured] = useState(false);
+  const [notifiableUsers, setNotifiableUsers] = useState(0);
+  const [notifyUsers, setNotifyUsers] = useState(true);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [view, setView] = useState<'list' | 'newDrama' | 'episodes'>('list');
 
@@ -79,6 +81,7 @@ export function AdminModal({
         setCanManage(res.canManage);
         setRequiresKey(res.requiresKey);
         setR2Configured(res.r2Configured);
+        setNotifiableUsers(res.notifiableUsers || 0);
       })
       .catch(() => setCanManage(false));
   }, [open, adminKey]);
@@ -103,7 +106,7 @@ export function AdminModal({
     setBusy(true);
     setMessage(null);
     try {
-      await adminCreateDrama(
+      const created = await adminCreateDrama(
         {
           title_en: titleEn.trim() || titleKm.trim(),
           title_km: titleKm.trim() || titleEn.trim(),
@@ -117,6 +120,7 @@ export function AdminModal({
           poster_url: posterUrl.trim(),
           is_hot: isHot,
           is_featured: isFeatured,
+          notify_users: notifyUsers,
         },
         adminKey || undefined,
       );
@@ -124,7 +128,11 @@ export function AdminModal({
       setTitleEn('');
       setSynopsisKm('');
       setSynopsisEn('');
-      setMessage('Drama created!');
+      setMessage(
+        created.notifiedUsers
+          ? `Drama created! Sending alerts to ${created.notifiedUsers} followers.`
+          : 'Drama created!',
+      );
       setView('list');
       onChanged();
     } catch (err) {
@@ -140,7 +148,7 @@ export function AdminModal({
     setBusy(true);
     setMessage(null);
     try {
-      await adminAddEpisode(
+      const added = await adminAddEpisode(
         selectedDrama.id,
         {
           episode_number: epNum,
@@ -150,6 +158,7 @@ export function AdminModal({
           caption_km: epCaption.trim(),
           video_url: epVideoUrl.trim(),
           duration_sec: epDuration,
+          notify_users: notifyUsers,
         },
         adminKey || undefined,
       );
@@ -157,7 +166,11 @@ export function AdminModal({
       setEpTitleEn('');
       setEpCaption('');
       setEpVideoUrl('');
-      setMessage('Episode added!');
+      setMessage(
+        added.notifiedUsers
+          ? `Episode added! Sending alerts to ${added.notifiedUsers} followers.`
+          : 'Episode added!',
+      );
       await openDramaEpisodes(selectedDrama);
       onChanged();
     } catch (err) {
@@ -434,7 +447,7 @@ export function AdminModal({
                   placeholder="English Synopsis"
                   className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                 />
-                <div className="flex items-center gap-4 text-xs text-white/80">
+                <div className="flex flex-wrap items-center gap-4 text-xs text-white/80">
                   <label className="flex items-center gap-1.5">
                     <input
                       type="checkbox"
@@ -452,6 +465,15 @@ export function AdminModal({
                       className="accent-[#E52E2E]"
                     />
                     Hero Featured
+                  </label>
+                  <label className="flex items-center gap-1.5 text-emerald-400">
+                    <input
+                      type="checkbox"
+                      checked={notifyUsers}
+                      onChange={(e) => setNotifyUsers(e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    Notify Followers ({notifiableUsers})
                   </label>
                 </div>
                 <button
@@ -556,6 +578,15 @@ export function AdminModal({
                     placeholder="Hook caption (optional)"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
+                  <label className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                    <input
+                      type="checkbox"
+                      checked={notifyUsers}
+                      onChange={(e) => setNotifyUsers(e.target.checked)}
+                      className="accent-emerald-500"
+                    />
+                    <span>Notify Followers ({notifiableUsers})</span>
+                  </label>
                   <button
                     type="submit"
                     disabled={busy}
