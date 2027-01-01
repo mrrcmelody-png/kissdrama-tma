@@ -1,0 +1,77 @@
+export type Lang = 'km' | 'en';
+export type TabKey = 'shorts' | 'discover' | 'mylist' | 'profile';
+
+export interface User {
+  id: number;
+  telegram_id: string;
+  username: string | null;
+  first_name: string;
+  last_name: string | null;
+  photo_url: string | null;
+  language_code: string;
+  is_dev: number | boolean;
+}
+
+export interface Drama {
+  id: number;
+  slug: string;
+  title_en: string;
+  title_km: string;
+  synopsis_en: string;
+  synopsis_km: string;
+  genre: string;
+  tags: string[];
+  poster_url: string;
+  backdrop_url: string;
+  total_episodes: number;
+  views_count: number;
+  likes_count: number;
+  is_featured: boolean;
+  is_hot: boolean;
+  release_year: number;
+  is_favorite: boolean;
+}
+
+export interface Episode {
+  id: number;
+  drama_id: number;
+  episode_number: number;
+  title_en: string;
+  title_km: string;
+  caption_en: string;
+  caption_km: string;
+  video_url: string;
+  stream_type: 'mp4' | 'hls';
+  thumbnail_url: string;
+  duration_sec: number;
+  likes_count: number;
+  views_count: number;
+  is_liked?: boolean;
+}
+
+export interface FeedItem extends Episode {
+  drama_slug: string;
+  drama_title_en: string;
+  drama_title_km: string;
+  drama_genre: string;
+  drama_poster_url: string;
+  drama_total_episodes: number;
+  is_liked: boolean;
+  is_favorite_drama: boolean;
+}
+
+export interface WatchHistoryItem {
+  drama_id: number;
+  episode_id: number;
+  progress_sec: number;
+  updated_at: string;
+  drama_title_en: string;
+  drama_title_km: string;
+  drama_poster_url: string;
+  drama_genre: string;
+  drama_total_episodes: number;
+  episode_number: number;
+  episode_title_en: string;
+  episode_title_km: string;
+  duration_sec: number;
+}

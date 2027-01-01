@@ -1,0 +1,138 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Initialize SQLite database schema and ensure directory exists.
+ * @param {string} dbPath - File path or ':memory:'
+ * @returns {DatabaseSync}
+ */
+export function initDatabase(dbPath) {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  }
+
+  const db = new DatabaseSync(dbPath);
+  db.exec('PRAGMA foreign_keys = ON;');
+  if (dbPath !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      telegram_id TEXT NOT NULL UNIQUE,
+      username TEXT,
+      first_name TEXT NOT NULL DEFAULT 'Guest',
+      last_name TEXT,
+      photo_url TEXT,
+      language_code TEXT DEFAULT 'km',
+      is_dev INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS dramas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      title_en TEXT NOT NULL,
+      title_km TEXT NOT NULL,
+      synopsis_en TEXT NOT NULL,
+      synopsis_km TEXT NOT NULL,
+      genre TEXT NOT NULL,
+      tags TEXT NOT NULL DEFAULT '[]',
+      poster_url TEXT NOT NULL,
+      backdrop_url TEXT NOT NULL,
+      total_episodes INTEGER NOT NULL DEFAULT 0,
+      views_count INTEGER NOT NULL DEFAULT 0,
+      likes_count INTEGER NOT NULL DEFAULT 0,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      is_hot INTEGER NOT NULL DEFAULT 0,
+      release_year INTEGER NOT NULL DEFAULT 2026,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS episodes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      drama_id INTEGER NOT NULL,
+      episode_number INTEGER NOT NULL,
+      title_en TEXT NOT NULL,
+      title_km TEXT NOT NULL,
+      caption_en TEXT NOT NULL DEFAULT '',
+      caption_km TEXT NOT NULL DEFAULT '',
+      video_url TEXT NOT NULL,
+      stream_type TEXT NOT NULL DEFAULT 'mp4' CHECK (stream_type IN ('mp4', 'hls')),
+      thumbnail_url TEXT NOT NULL,
+      duration_sec INTEGER NOT NULL DEFAULT 60,
+      likes_count INTEGER NOT NULL DEFAULT 0,
+      views_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (drama_id) REFERENCES dramas(id) ON DELETE CASCADE,
+      UNIQUE (drama_id, episode_number)
+    );
+
+    CREATE TABLE IF NOT EXISTS user_favorites (
+      user_id INTEGER NOT NULL,
+      drama_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, drama_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (drama_id) REFERENCES dramas(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS episode_likes (
+      user_id INTEGER NOT NULL,
+      episode_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, episode_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS watch_history (
+      user_id INTEGER NOT NULL,
+      drama_id INTEGER NOT NULL,
+      episode_id INTEGER NOT NULL,
+      progress_sec REAL NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, drama_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (drama_id) REFERENCES dramas(id) ON DELETE CASCADE,
+      FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_episodes_drama ON episodes(drama_id, episode_number);
+    CREATE INDEX IF NOT EXISTS idx_dramas_genre ON dramas(genre);
+    CREATE INDEX IF NOT EXISTS idx_history_user ON watch_history(user_id, updated_at DESC);
+  `);
+
+  return db;
+}
+
+/**
+ * Upsert a Telegram or Dev user and return the user row.
+ */
+export function upsertUser(db, profile) {
+  const telegramId = String(profile.telegram_id);
+  const stmt = db.prepare(`
+    INSERT INTO users (telegram_id, username, first_name, last_name, photo_url, language_code, is_dev, last_seen_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(telegram_id) DO UPDATE SET
+      username = COALESCE(excluded.username, users.username),
+      first_name = COALESCE(excluded.first_name, users.first_name),
+      last_name = excluded.last_name,
+      photo_url = COALESCE(excluded.photo_url, users.photo_url),
+      language_code = COALESCE(excluded.language_code, users.language_code),
+      last_seen_at = datetime('now')
+    RETURNING id, telegram_id, username, first_name, last_name, photo_url, language_code, is_dev, created_at, last_seen_at
+  `);
+  return stmt.get(
+    telegramId,
+    profile.username ?? null,
+    profile.first_name || 'Viewer',
+    profile.last_name ?? null,
+    profile.photo_url ?? null,
+    profile.language_code || 'km',
+    profile.is_dev ? 1 : 0,
+  );
+}

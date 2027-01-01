@@ -1,0 +1,117 @@
+interface TelegramWebApp {
+  initData: string;
+  initDataUnsafe?: {
+    user?: {
+      id: number;
+      first_name: string;
+      last_name?: string;
+      username?: string;
+      language_code?: string;
+      photo_url?: string;
+    };
+  };
+  platform?: string;
+  version?: string;
+  ready: () => void;
+  expand: () => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  openTelegramLink?: (url: string) => void;
+  HapticFeedback?: {
+    impactOccurred: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
+    notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
+    selectionChanged: () => void;
+  };
+  BackButton?: {
+    show: () => void;
+    hide: () => void;
+    onClick: (cb: () => void) => void;
+    offClick: (cb: () => void) => void;
+  };
+}
+
+declare global {
+  interface Window {
+    Telegram?: {
+      WebApp?: TelegramWebApp;
+    };
+  }
+}
+
+export function getTelegramWebApp(): TelegramWebApp | null {
+  return window.Telegram?.WebApp ?? null;
+}
+
+export function initTelegramWebApp(): {
+  isTelegram: boolean;
+  initData: string;
+  platform: string;
+  languageCode: string | null;
+} {
+  const tg = getTelegramWebApp();
+  if (!tg || !tg.initData) {
+    return {
+      isTelegram: false,
+      initData: '',
+      platform: 'web',
+      languageCode: null,
+    };
+  }
+
+  try {
+    tg.ready();
+    tg.expand();
+    tg.setHeaderColor?.('#09090d');
+    tg.setBackgroundColor?.('#09090d');
+  } catch {
+    // Ignore non-critical Telegram WebApp styling errors on older clients
+  }
+
+  return {
+    isTelegram: true,
+    initData: tg.initData,
+    platform: tg.platform || 'telegram',
+    languageCode: tg.initDataUnsafe?.user?.language_code ?? null,
+  };
+}
+
+export function triggerHaptic(type: 'light' | 'medium' | 'success' = 'light') {
+  const hf = getTelegramWebApp()?.HapticFeedback;
+  if (!hf) return;
+  try {
+    if (type === 'success') {
+      hf.notificationOccurred('success');
+    } else {
+      hf.impactOccurred(type);
+    }
+  } catch {
+    // Ignore on unsupported Telegram versions
+  }
+}
+
+export async function shareShot(title: string, dramaId: number, episodeNum: number): Promise<boolean> {
+  const shareUrl = `${window.location.origin}/?drama=${dramaId}&ep=${episodeNum}`;
+  const text = `🎬 ${title} (EP ${episodeNum}) — Watch on KissDrama!`;
+  const tg = getTelegramWebApp();
+
+  if (tg?.openTelegramLink) {
+    const tgShareUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(text)}`;
+    tg.openTelegramLink(tgShareUrl);
+    return true;
+  }
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text, url: shareUrl });
+      return true;
+    } catch {
+      // User cancelled or unsupported
+    }
+  }
+
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(`${text} ${shareUrl}`);
+    return true;
+  }
+  return false;
+}

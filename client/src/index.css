@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --tg-viewport-stable-height: 100dvh;
+    --font-sans: 'Noto Sans', 'Noto Sans Khmer', Arial, system-ui, -apple-system, sans-serif;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: var(--tg-viewport-stable-height, 100dvh);
+    margin: 0;
+    padding: 0;
+    background-color: #000000;
+    color: #ffffff;
+    font-family: var(--font-sans);
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: max(0.65rem, env(safe-area-inset-top));
+}
+
+.rank-num-1 {
+  background: linear-gradient(180deg, #ffeac1 25%, #ffb629 75%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.rank-num-2 {
+  background: linear-gradient(182deg, #ffffff 27%, #99adc4 73%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.rank-num-3 {
+  background: linear-gradient(180deg, #ffffff 25%, #bb8f67 73%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.rank-num-other {
+  color: #e0e0e0;
+}
+
+@keyframes heartPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.2);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -55%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -80%) scale(1.3);
+  }
+}
+
+.animate-heart-pop {
+  animation: heartPop 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes eqPulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar-1 {
+  animation: eqPulse 0.7s ease-in-out infinite;
+}
+.eq-bar-2 {
+  animation: eqPulse 0.55s ease-in-out 0.15s infinite;
+}
+.eq-bar-3 {
+  animation: eqPulse 0.65s ease-in-out 0.3s infinite;
+}

@@ -1,0 +1,177 @@
+import type { Drama, Episode, FeedItem, User, WatchHistoryItem } from '../types';
+
+let authToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type') && init.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (authToken) {
+    headers.set('Authorization', `Bearer ${authToken}`);
+  }
+
+  const res = await fetch(path, { ...init, headers });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error(payload.error || `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function authenticateTelegram(initData: string): Promise<{
+  token: string;
+  user: User;
+  mode: 'telegram' | 'dev';
+}> {
+  const result = await apiFetch<{
+    token: string;
+    user: User;
+    mode: 'telegram' | 'dev';
+  }>('/api/auth/telegram', {
+    method: 'POST',
+    body: JSON.stringify({ initData }),
+  });
+  setAuthToken(result.token);
+  return result;
+}
+
+export function getDramas(params?: {
+  genre?: string;
+  q?: string;
+  featured?: boolean;
+}) {
+  const qs = new URLSearchParams();
+  if (params?.genre && params.genre !== 'All') qs.set('genre', params.genre);
+  if (params?.q) qs.set('q', params.q);
+  if (params?.featured) qs.set('featured', '1');
+  const query = qs.toString();
+  return apiFetch<{ dramas: Drama[]; genres: string[] }>(
+    `/api/dramas${query ? `?${query}` : ''}`,
+  );
+}
+
+export function getDramaDetail(dramaId: number) {
+  return apiFetch<{
+    drama: Drama;
+    episodes: Episode[];
+    lastWatched: { episode_id: number; progress_sec: number } | null;
+  }>(`/api/dramas/${dramaId}`);
+}
+
+export function toggleDramaFavorite(dramaId: number) {
+  return apiFetch<{ drama_id: number; is_favorite: boolean }>(
+    `/api/dramas/${dramaId}/favorite`,
+    { method: 'POST' },
+  );
+}
+
+export function getFavorites() {
+  return apiFetch<{ dramas: Drama[] }>('/api/dramas/favorites/list');
+}
+
+export function getShotsFeed(dramaId?: number) {
+  const qs = dramaId ? `?dramaId=${dramaId}` : '';
+  return apiFetch<{ feed: FeedItem[] }>(`/api/episodes/feed${qs}`);
+}
+
+export function toggleEpisodeLike(episodeId: number) {
+  return apiFetch<{ episode_id: number; is_liked: boolean; likes_count: number }>(
+    `/api/episodes/${episodeId}/like`,
+    { method: 'POST' },
+  );
+}
+
+export function recordEpisodeView(episodeId: number) {
+  return apiFetch<{ episode_id: number; views_count: number }>(
+    `/api/episodes/${episodeId}/view`,
+    { method: 'POST' },
+  );
+}
+
+export function saveWatchHistory(
+  dramaId: number,
+  episodeId: number,
+  progressSec: number,
+) {
+  return apiFetch<{ ok: boolean }>('/api/episodes/history', {
+    method: 'POST',
+    body: JSON.stringify({
+      drama_id: dramaId,
+      episode_id: episodeId,
+      progress_sec: progressSec,
+    }),
+  });
+}
+
+export function getWatchHistory() {
+  return apiFetch<{ history: WatchHistoryItem[] }>('/api/episodes/history/list');
+}
+
+export function getAdminStatus(adminKey?: string) {
+  return apiFetch<{ canManage: boolean; requiresKey: boolean }>(
+    '/api/admin/status',
+    {
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    },
+  );
+}
+
+export function adminCreateDrama(
+  payload: {
+    title_en: string;
+    title_km: string;
+    synopsis_en: string;
+    synopsis_km: string;
+    genre: string;
+    tags: string[];
+    poster_url: string;
+    is_featured: boolean;
+    is_hot: boolean;
+  },
+  adminKey?: string,
+) {
+  return apiFetch<{ drama: Drama }>('/api/admin/dramas', {
+    method: 'POST',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function adminDeleteDrama(dramaId: number, adminKey?: string) {
+  return apiFetch<{ ok: boolean }>(`/api/admin/dramas/${dramaId}`, {
+    method: 'DELETE',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+  });
+}
+
+export function adminAddEpisode(
+  dramaId: number,
+  payload: {
+    episode_number: number;
+    title_en: string;
+    title_km: string;
+    caption_en: string;
+    caption_km: string;
+    video_url: string;
+    duration_sec: number;
+  },
+  adminKey?: string,
+) {
+  return apiFetch<{ episode: Episode }>(`/api/admin/dramas/${dramaId}/episodes`, {
+    method: 'POST',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    body: JSON.stringify(payload),
+  });
+}
+
+export function adminDeleteEpisode(episodeId: number, adminKey?: string) {
+  return apiFetch<{ ok: boolean }>(`/api/admin/episodes/${episodeId}`, {
+    method: 'DELETE',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+  });
+}

@@ -1,0 +1,518 @@
+import { Film, Plus, Trash2, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  adminAddEpisode,
+  adminCreateDrama,
+  adminDeleteDrama,
+  adminDeleteEpisode,
+  getAdminStatus,
+  getDramaDetail,
+} from '../lib/api';
+import { t } from '../lib/i18n';
+import type { Drama, Episode, Lang } from '../types';
+
+const POSTER_PRESETS = [
+  '/posters/ceo-bride.svg',
+  '/posters/ashes-heiress.svg',
+  '/posters/neon-shadow.svg',
+  '/posters/crimson-moon.svg',
+  '/posters/billionaire-secret.svg',
+  '/posters/mafia-vow.svg',
+  '/posters/twin-revenge.svg',
+  '/posters/royal-doctor.svg',
+];
+
+interface AdminModalProps {
+  open: boolean;
+  lang: Lang;
+  dramas: Drama[];
+  onClose: () => void;
+  onChanged: () => void;
+}
+
+export function AdminModal({
+  open,
+  lang,
+  dramas,
+  onClose,
+  onChanged,
+}: AdminModalProps) {
+  const strings = t(lang);
+  const [adminKey, setAdminKey] = useState(
+    () => localStorage.getItem('kissdrama_admin_key') || '',
+  );
+  const [canManage, setCanManage] = useState(false);
+  const [requiresKey, setRequiresKey] = useState(false);
+  const [view, setView] = useState<'list' | 'newDrama' | 'episodes'>('list');
+
+  // New Drama Form
+  const [titleKm, setTitleKm] = useState('');
+  const [titleEn, setTitleEn] = useState('');
+  const [genre, setGenre] = useState('Romance');
+  const [tagsText, setTagsText] = useState('CEO, Sweet');
+  const [posterUrl, setPosterUrl] = useState(POSTER_PRESETS[0]);
+  const [synopsisKm, setSynopsisKm] = useState('');
+  const [synopsisEn, setSynopsisEn] = useState('');
+  const [isHot, setIsHot] = useState(true);
+  const [isFeatured, setIsFeatured] = useState(true);
+
+  // Episodes Manager
+  const [selectedDrama, setSelectedDrama] = useState<Drama | null>(null);
+  const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [epNum, setEpNum] = useState(1);
+  const [epTitleKm, setEpTitleKm] = useState('');
+  const [epTitleEn, setEpTitleEn] = useState('');
+  const [epCaption, setEpCaption] = useState('');
+  const [epVideoUrl, setEpVideoUrl] = useState('');
+  const [epDuration, setEpDuration] = useState(60);
+
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    getAdminStatus(adminKey || undefined)
+      .then((res) => {
+        setCanManage(res.canManage);
+        setRequiresKey(res.requiresKey);
+      })
+      .catch(() => setCanManage(false));
+  }, [open, adminKey]);
+
+  if (!open) return null;
+
+  async function openDramaEpisodes(drama: Drama) {
+    setSelectedDrama(drama);
+    setView('episodes');
+    setMessage(null);
+    const detail = await getDramaDetail(drama.id);
+    setEpisodes(detail.episodes);
+    const nextNum =
+      detail.episodes.length > 0
+        ? Math.max(...detail.episodes.map((e) => e.episode_number)) + 1
+        : 1;
+    setEpNum(nextNum);
+  }
+
+  async function handleCreateDrama(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      await adminCreateDrama(
+        {
+          title_en: titleEn.trim() || titleKm.trim(),
+          title_km: titleKm.trim() || titleEn.trim(),
+          synopsis_en: synopsisEn.trim() || synopsisKm.trim() || 'Drama shot series',
+          synopsis_km: synopsisKm.trim() || synopsisEn.trim() || 'ឈុតរឿងភាគខ្លីៗ',
+          genre,
+          tags: tagsText
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+          poster_url: posterUrl.trim(),
+          is_hot: isHot,
+          is_featured: isFeatured,
+        },
+        adminKey || undefined,
+      );
+      setTitleKm('');
+      setTitleEn('');
+      setSynopsisKm('');
+      setSynopsisEn('');
+      setMessage('Drama created!');
+      setView('list');
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to create drama');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddEpisode(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedDrama) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      await adminAddEpisode(
+        selectedDrama.id,
+        {
+          episode_number: epNum,
+          title_en: epTitleEn.trim() || epTitleKm.trim() || `Episode ${epNum}`,
+          title_km: epTitleKm.trim() || epTitleEn.trim() || `ភាគទី ${epNum}`,
+          caption_en: epCaption.trim(),
+          caption_km: epCaption.trim(),
+          video_url: epVideoUrl.trim(),
+          duration_sec: epDuration,
+        },
+        adminKey || undefined,
+      );
+      setEpTitleKm('');
+      setEpTitleEn('');
+      setEpCaption('');
+      setEpVideoUrl('');
+      setMessage('Episode added!');
+      await openDramaEpisodes(selectedDrama);
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to add episode');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteDrama(id: number) {
+    setBusy(true);
+    try {
+      await adminDeleteDrama(id, adminKey || undefined);
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteEpisode(epId: number) {
+    if (!selectedDrama) return;
+    setBusy(true);
+    try {
+      await adminDeleteEpisode(epId, adminKey || undefined);
+      await openDramaEpisodes(selectedDrama);
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 backdrop-blur-sm sm:items-center"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-white/10 bg-[#0d0d10] p-4 pb-7 shadow-2xl no-scrollbar sm:rounded-3xl sm:border"
+      >
+        <div className="mb-4 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-black text-white">{strings.adminStudio}</h2>
+            <p className="text-[11px] text-white/55">{strings.adminSubtitle}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
+            aria-label={strings.close}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {(requiresKey || !canManage) && (
+          <div className="mb-4 space-y-2 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
+            <label className="block text-[11px] font-bold text-white/75">
+              ADMIN_KEY
+            </label>
+            <input
+              type="password"
+              value={adminKey}
+              onChange={(e) => {
+                setAdminKey(e.target.value);
+                localStorage.setItem('kissdrama_admin_key', e.target.value);
+              }}
+              placeholder="Enter ADMIN_KEY from .env"
+              className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+            />
+          </div>
+        )}
+
+        {message && (
+          <div className="mb-3 rounded-xl bg-[#E52E2E]/20 px-3 py-2 text-xs font-semibold text-white ring-1 ring-[#E52E2E]/50">
+            {message}
+          </div>
+        )}
+
+        {!canManage ? (
+          <p className="py-8 text-center text-xs text-white/60">
+            Admin access requires Dev Mode or a valid ADMIN_KEY / ADMIN_TELEGRAM_IDS.
+          </p>
+        ) : (
+          <>
+            {/* Navigation Pills */}
+            <div className="mb-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setView('list')}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                  view === 'list' ? 'bg-white text-black' : 'bg-white/10 text-white'
+                }`}
+              >
+                Dramas ({dramas.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setView('newDrama');
+                  setMessage(null);
+                }}
+                className={`flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                  view === 'newDrama'
+                    ? 'bg-[#E52E2E] text-white'
+                    : 'bg-white/10 text-white'
+                }`}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Drama
+              </button>
+            </div>
+
+            {view === 'list' && (
+              <div className="space-y-2.5">
+                {dramas.map((d) => (
+                  <div
+                    key={d.id}
+                    className="flex items-center gap-3 rounded-2xl bg-[#16161a] p-2.5 ring-1 ring-white/10"
+                  >
+                    <img
+                      src={d.poster_url}
+                      alt={d.title_en}
+                      className="aspect-[3/4] w-11 shrink-0 rounded-lg object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-white">
+                        {lang === 'km' ? d.title_km : d.title_en}
+                      </p>
+                      <p className="text-[11px] text-white/55">
+                        {d.genre} • {d.total_episodes} {strings.episodes}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openDramaEpisodes(d)}
+                      className="flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-white/20"
+                    >
+                      <Film className="h-3 w-3 text-[#E52E2E]" />
+                      Episodes
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleDeleteDrama(d.id)}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/5 text-white/60 hover:bg-[#E52E2E]/20 hover:text-[#E52E2E]"
+                      aria-label="Delete drama"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {view === 'newDrama' && (
+              <form onSubmit={handleCreateDrama} className="space-y-3">
+                <input
+                  required
+                  value={titleKm}
+                  onChange={(e) => setTitleKm(e.target.value)}
+                  placeholder="ចំណងជើងខ្មែរ (Khmer Title)"
+                  className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-white"
+                />
+                <input
+                  required
+                  value={titleEn}
+                  onChange={(e) => setTitleEn(e.target.value)}
+                  placeholder="English Title (e.g. Secret Billionaire)"
+                  className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-white"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={genre}
+                    onChange={(e) => setGenre(e.target.value)}
+                    className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  >
+                    <option value="Romance">Romance</option>
+                    <option value="Revenge">Revenge</option>
+                    <option value="Thriller">Thriller</option>
+                    <option value="Fantasy">Fantasy</option>
+                  </select>
+                  <input
+                    value={tagsText}
+                    onChange={(e) => setTagsText(e.target.value)}
+                    placeholder="Tags (CEO, Twist)"
+                    className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                </div>
+                <input
+                  value={posterUrl}
+                  onChange={(e) => setPosterUrl(e.target.value)}
+                  placeholder="Poster URL (https://... or /posters/...)"
+                  className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                />
+                <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+                  {POSTER_PRESETS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setPosterUrl(p)}
+                      className={`h-12 w-9 shrink-0 overflow-hidden rounded-lg border ${
+                        posterUrl === p ? 'border-[#E52E2E]' : 'border-white/15'
+                      }`}
+                    >
+                      <img src={p} alt="" className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={synopsisKm}
+                  onChange={(e) => setSynopsisKm(e.target.value)}
+                  placeholder="សាច់រឿងសង្ខេប (Khmer Synopsis)"
+                  className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                />
+                <textarea
+                  rows={2}
+                  required
+                  value={synopsisEn}
+                  onChange={(e) => setSynopsisEn(e.target.value)}
+                  placeholder="English Synopsis"
+                  className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                />
+                <div className="flex items-center gap-4 text-xs text-white/80">
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={isHot}
+                      onChange={(e) => setIsHot(e.target.checked)}
+                      className="accent-[#E52E2E]"
+                    />
+                    Hot Badge
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={isFeatured}
+                      onChange={(e) => setIsFeatured(e.target.checked)}
+                      className="accent-[#E52E2E]"
+                    />
+                    Hero Featured
+                  </label>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-full bg-white py-2.5 text-xs font-black text-black disabled:opacity-50"
+                >
+                  Create Drama
+                </button>
+              </form>
+            )}
+
+            {view === 'episodes' && selectedDrama && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <h3 className="truncate text-sm font-bold text-white">
+                    {lang === 'km' ? selectedDrama.title_km : selectedDrama.title_en}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setView('list')}
+                    className="text-xs font-semibold text-white/60 hover:text-white"
+                  >
+                    ← Back
+                  </button>
+                </div>
+
+                <form onSubmit={handleAddEpisode} className="space-y-2.5 rounded-2xl bg-[#16161a] p-3 ring-1 ring-white/10">
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={epNum}
+                      onChange={(e) => setEpNum(Number(e.target.value))}
+                      placeholder="Ep #"
+                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                    <input
+                      type="number"
+                      min={5}
+                      value={epDuration}
+                      onChange={(e) => setEpDuration(Number(e.target.value))}
+                      placeholder="Duration (sec)"
+                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <input
+                    value={epTitleKm}
+                    onChange={(e) => setEpTitleKm(e.target.value)}
+                    placeholder="ចំណងជើងភាគ (Khmer)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                  <input
+                    value={epTitleEn}
+                    onChange={(e) => setEpTitleEn(e.target.value)}
+                    placeholder="Episode Title (English)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                  <input
+                    required
+                    value={epVideoUrl}
+                    onChange={(e) => setEpVideoUrl(e.target.value)}
+                    placeholder="Video URL (.mp4 or .m3u8 HLS)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                  />
+                  <input
+                    value={epCaption}
+                    onChange={(e) => setEpCaption(e.target.value)}
+                    placeholder="Hook caption (optional)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full rounded-full bg-[#E52E2E] py-2 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    + Add Episode {epNum}
+                  </button>
+                </form>
+
+                <div className="space-y-2">
+                  {episodes.map((ep) => (
+                    <div
+                      key={ep.id}
+                      className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2"
+                    >
+                      <div className="min-w-0 flex-1 pr-2">
+                        <p className="truncate text-xs font-bold text-white">
+                          EP {ep.episode_number}:{' '}
+                          {lang === 'km' ? ep.title_km : ep.title_en}
+                        </p>
+                        <p className="truncate text-[10px] text-white/50">
+                          {ep.stream_type.toUpperCase()} • {ep.video_url}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDeleteEpisode(ep.id)}
+                        className="text-white/50 hover:text-[#E52E2E]"
+                        aria-label="Delete episode"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

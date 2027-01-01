@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import test from 'node:test';
+import { createApp } from '../src/app.js';
+import {
+  signSessionToken,
+  verifySessionToken,
+  verifyTelegramInitData,
+} from '../src/auth/telegramAuth.js';
+import { initDatabase } from '../src/db.js';
+import { seedDatabase } from '../src/seed.js';
+
+const TEST_BOT_TOKEN = '123456789:TEST_BOT_TOKEN_FOR_UNIT_TESTS';
+const TEST_AUTH_SECRET = 'test-session-secret-key-32-chars!!';
+
+function buildSignedInitData(userObj, botToken, authDate = Math.floor(Date.now() / 1000)) {
+  const params = new URLSearchParams({
+    auth_date: String(authDate),
+    query_id: 'AAHdF6IQAAAAAN0XohDhrOrc',
+    user: JSON.stringify(userObj),
+  });
+  const pairs = [];
+  for (const [k, v] of params.entries()) pairs.push([k, v]);
+  pairs.sort(([a], [b]) => a.localeCompare(b));
+  const checkStr = pairs.map(([k, v]) => `${k}=${v}`).join('\n');
+
+  const secretKey = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
+  const hash = crypto.createHmac('sha256', secretKey).update(checkStr).digest('hex');
+  params.set('hash', hash);
+  return params.toString();
+}
+
+test('verifyTelegramInitData validates authentic signature and rejects tampering', () => {
+  const now = Math.floor(Date.now() / 1000);
+  const initData = buildSignedInitData(
+    { id: 424242, first_name: 'Morokot', username: 'morokot', language_code: 'km' },
+    TEST_BOT_TOKEN,
+    now,
+  );
+
+  const valid = verifyTelegramInitData(initData, TEST_BOT_TOKEN, 3600, now + 10);
+  assert.equal(valid.ok, true);
+  assert.equal(valid.user.telegram_id, '424242');
+  assert.equal(valid.user.username, 'morokot');
+
+  // Tamper with user id
+  const tampered = initData.replace('424242', '999999');
+  const badSig = verifyTelegramInitData(tampered, TEST_BOT_TOKEN, 3600, now + 10);
+  assert.equal(badSig.ok, false);
+  assert.equal(badSig.reason, 'signature_mismatch');
+
+  // Expired auth_date
+  const expired = verifyTelegramInitData(initData, TEST_BOT_TOKEN, 60, now + 120);
+  assert.equal(expired.ok, false);
+  assert.equal(expired.reason, 'expired_init_data');
+});
+
+test('signSessionToken and verifySessionToken round-trip and reject tampering', () => {
+  const token = signSessionToken({ uid: 7, tid: '424242' }, TEST_AUTH_SECRET, 3600);
+  const decoded = verifySessionToken(token, TEST_AUTH_SECRET);
+  assert.equal(decoded.uid, 7);
+  assert.equal(decoded.tid, '424242');
+
+  const parts = token.split('.');
+  const tamperedToken = `${parts[0]}.${parts[1]}.invalid_signature`;
+  assert.equal(verifySessionToken(tamperedToken, TEST_AUTH_SECRET), null);
+});
+
+test('KissDrama REST API end-to-end flow', async (t) => {
+  const db = initDatabase(':memory:');
+  seedDatabase(db);
+
+  const app = createApp(db, {
+    botToken: TEST_BOT_TOKEN,
+    authSecret: TEST_AUTH_SECRET,
+    adminKey: 'test-admin-secret',
+    adminTelegramIds: [],
+    allowDevAuth: false,
+    clientDistDir: null,
+  });
+
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+
+  t.after(() => {
+    server.close();
+    db.close();
+  });
+
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  // 1. Health check
+  const healthRes = await fetch(`${baseUrl}/api/health`);
+  assert.equal(healthRes.status, 200);
+  const health = await healthRes.json();
+  assert.equal(health.status, 'ok');
+  assert.equal(health.telegramConfigured, true);
+
+  // 2. Reject invalid initData
+  const badAuth = await fetch(`${baseUrl}/api/auth/telegram`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initData: 'user=%7B%7D&hash=deadbeef' }),
+  });
+  assert.equal(badAuth.status, 401);
+
+  // 3. Authenticate with valid Telegram initData
+  const initData = buildSignedInitData(
+    { id: 777888, first_name: 'Pheara', username: 'pheara_dev', language_code: 'km' },
+    TEST_BOT_TOKEN,
+  );
+  const authRes = await fetch(`${baseUrl}/api/auth/telegram`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initData }),
+  });
+  assert.equal(authRes.status, 200);
+  const { token, user, mode } = await authRes.json();
+  assert.equal(mode, 'telegram');
+  assert.equal(user.telegram_id, '777888');
+  assert.ok(token);
+
+  const authHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+
+  // 4. List dramas & filter
+  const dramasRes = await fetch(`${baseUrl}/api/dramas`, { headers: authHeaders });
+  assert.equal(dramasRes.status, 200);
+  const dramasData = await dramasRes.json();
+  assert.ok(dramasData.dramas.length >= 4);
+  assert.ok(dramasData.genres.includes('Romance'));
+
+  const firstDramaId = dramasData.dramas[0].id;
+
+  // 5. Drama detail + episodes
+  const detailRes = await fetch(`${baseUrl}/api/dramas/${firstDramaId}`, {
+    headers: authHeaders,
+  });
+  assert.equal(detailRes.status, 200);
+  const detail = await detailRes.json();
+  assert.ok(detail.episodes.length >= 3);
+  const firstEpisodeId = detail.episodes[0].id;
+
+  // 6. Toggle favorite drama
+  const favOn = await fetch(`${baseUrl}/api/dramas/${firstDramaId}/favorite`, {
+    method: 'POST',
+    headers: authHeaders,
+  });
+  assert.equal((await favOn.json()).is_favorite, true);
+
+  const favList = await fetch(`${baseUrl}/api/dramas/favorites/list`, {
+    headers: authHeaders,
+  });
+  assert.equal((await favList.json()).dramas.length, 1);
+
+  // 7. Vertical feed & toggle episode like
+  const feedRes = await fetch(`${baseUrl}/api/episodes/feed?dramaId=${firstDramaId}`, {
+    headers: authHeaders,
+  });
+  const feedData = await feedRes.json();
+  assert.ok(feedData.feed.length >= detail.episodes.length);
+  assert.equal(feedData.feed[0].is_favorite_drama, true);
+
+  const initialLikes = feedData.feed[0].likes_count;
+  const likeRes = await fetch(`${baseUrl}/api/episodes/${firstEpisodeId}/like`, {
+    method: 'POST',
+    headers: authHeaders,
+  });
+  const liked = await likeRes.json();
+  assert.equal(liked.is_liked, true);
+  assert.equal(liked.likes_count, initialLikes + 1);
+
+  // 8. Save & fetch watch history
+  const histPost = await fetch(`${baseUrl}/api/episodes/history`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({
+      drama_id: firstDramaId,
+      episode_id: firstEpisodeId,
+      progress_sec: 24.5,
+    }),
+  });
+  assert.equal(histPost.status, 200);
+
+  const histList = await fetch(`${baseUrl}/api/episodes/history/list`, {
+    headers: authHeaders,
+  });
+  const histData = await histList.json();
+  assert.equal(histData.history.length, 1);
+  assert.equal(histData.history[0].progress_sec, 24.5);
+
+  // 9. Admin Studio: reject without X-Admin-Key, allow with key
+  const deniedAdmin = await fetch(`${baseUrl}/api/admin/dramas`, {
+    method: 'POST',
+    headers: authHeaders,
+    body: JSON.stringify({ title_en: 'Test', synopsis_en: 'Test' }),
+  });
+  assert.equal(deniedAdmin.status, 403);
+
+  const adminHeaders = {
+    ...authHeaders,
+    'X-Admin-Key': 'test-admin-secret',
+  };
+  const createdDramaRes = await fetch(`${baseUrl}/api/admin/dramas`, {
+    method: 'POST',
+    headers: adminHeaders,
+    body: JSON.stringify({
+      title_en: 'Admin Test Drama',
+      title_km: 'រឿងសាកល្បង',
+      synopsis_en: 'A test synopsis',
+      genre: 'Romance',
+      tags: ['VIP', 'Test'],
+      poster_url: '/posters/ceo-bride.svg',
+      is_hot: true,
+    }),
+  });
+  assert.equal(createdDramaRes.status, 201);
+  const createdDrama = (await createdDramaRes.json()).drama;
+  assert.equal(createdDrama.total_episodes, 0);
+
+  const createdEpRes = await fetch(
+    `${baseUrl}/api/admin/dramas/${createdDrama.id}/episodes`,
+    {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        episode_number: 1,
+        title_en: 'Pilot Shot',
+        video_url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+      }),
+    },
+  );
+  assert.equal(createdEpRes.status, 201);
+  const createdEp = (await createdEpRes.json()).episode;
+  assert.equal(createdEp.stream_type, 'hls');
+
+  const delEpRes = await fetch(`${baseUrl}/api/admin/episodes/${createdEp.id}`, {
+    method: 'DELETE',
+    headers: adminHeaders,
+  });
+  assert.equal(delEpRes.status, 200);
+
+  const delDramaRes = await fetch(`${baseUrl}/api/admin/dramas/${createdDrama.id}`, {
+    method: 'DELETE',
+    headers: adminHeaders,
+  });
+  assert.equal(delDramaRes.status, 200);
+});

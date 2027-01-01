@@ -1,0 +1,245 @@
+import crypto from 'node:crypto';
+import express from 'express';
+
+function isSafeMediaUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('/posters/')
+  );
+}
+
+function makeSlug(title) {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  const suffix = crypto.randomBytes(3).toString('hex');
+  return `${base || 'drama'}-${suffix}`;
+}
+
+function constantTimeMatch(a, b) {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function createAdminRouter(db, config) {
+  const router = express.Router();
+
+  function isAuthorized(req) {
+    const providedKey = (req.headers['x-admin-key'] || '').toString().trim();
+    if (config.adminKey && constantTimeMatch(providedKey, config.adminKey)) {
+      return true;
+    }
+    if (
+      req.user &&
+      Array.isArray(config.adminTelegramIds) &&
+      config.adminTelegramIds.includes(String(req.user.telegram_id))
+    ) {
+      return true;
+    }
+    // In local dev preview without an explicit ADMIN_KEY, allow authenticated dev user
+    if (config.allowDevAuth && !config.isProd && !config.adminKey && req.user?.is_dev) {
+      return true;
+    }
+    return false;
+  }
+
+  function requireAdmin(req, res, next) {
+    if (!isAuthorized(req)) {
+      return res.status(403).json({ error: 'Admin access denied' });
+    }
+    return next();
+  }
+
+  router.get('/status', (req, res) => {
+    res.json({
+      canManage: isAuthorized(req),
+      requiresKey: Boolean(config.adminKey) || config.isProd,
+    });
+  });
+
+  router.post('/dramas', requireAdmin, (req, res) => {
+    const body = req.body || {};
+    const titleEn = String(body.title_en || '').trim();
+    const titleKm = String(body.title_km || titleEn).trim();
+    const synopsisEn = String(body.synopsis_en || '').trim();
+    const synopsisKm = String(body.synopsis_km || synopsisEn).trim();
+    const genre = String(body.genre || 'Romance').trim();
+    const posterUrl = String(body.poster_url || '/posters/ceo-bride.svg').trim();
+    const tagsInput = Array.isArray(body.tags)
+      ? body.tags
+      : String(body.tags || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean);
+
+    if (!titleEn || !synopsisEn) {
+      return res.status(400).json({ error: 'title_en and synopsis_en are required' });
+    }
+    if (!isSafeMediaUrl(posterUrl)) {
+      return res.status(400).json({ error: 'Invalid poster_url' });
+    }
+
+    const slug = makeSlug(titleEn);
+    const info = db
+      .prepare(`
+        INSERT INTO dramas (
+          slug, title_en, title_km, synopsis_en, synopsis_km,
+          genre, tags, poster_url, backdrop_url, total_episodes,
+          is_featured, is_hot, release_year
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+      `)
+      .run(
+        slug,
+        titleEn,
+        titleKm,
+        synopsisEn,
+        synopsisKm,
+        genre,
+        JSON.stringify(tagsInput),
+        posterUrl,
+        posterUrl,
+        body.is_featured ? 1 : 0,
+        body.is_hot ? 1 : 0,
+        Number(body.release_year) || 2026,
+      );
+
+    const created = db
+      .prepare('SELECT * FROM dramas WHERE id = ?')
+      .get(Number(info.lastInsertRowid));
+    return res.status(201).json({
+      drama: {
+        ...created,
+        tags: tagsInput,
+        is_featured: Boolean(created.is_featured),
+        is_hot: Boolean(created.is_hot),
+        is_favorite: false,
+      },
+    });
+  });
+
+  router.delete('/dramas/:id', requireAdmin, (req, res) => {
+    const dramaId = Number(req.params.id);
+    if (!Number.isInteger(dramaId) || dramaId <= 0) {
+      return res.status(400).json({ error: 'Invalid drama id' });
+    }
+    const result = db.prepare('DELETE FROM dramas WHERE id = ?').run(dramaId);
+    if (result.changes === 0) {
+      return res.status(404).json({ error: 'Drama not found' });
+    }
+    return res.json({ ok: true, deleted_id: dramaId });
+  });
+
+  router.post('/dramas/:id/episodes', requireAdmin, (req, res) => {
+    const dramaId = Number(req.params.id);
+    if (!Number.isInteger(dramaId) || dramaId <= 0) {
+      return res.status(400).json({ error: 'Invalid drama id' });
+    }
+
+    const drama = db
+      .prepare('SELECT id, poster_url FROM dramas WHERE id = ?')
+      .get(dramaId);
+    if (!drama) {
+      return res.status(404).json({ error: 'Drama not found' });
+    }
+
+    const body = req.body || {};
+    const videoUrl = String(body.video_url || '').trim();
+    if (!isSafeMediaUrl(videoUrl)) {
+      return res.status(400).json({ error: 'Valid http(s) video_url is required' });
+    }
+
+    const episodeNumber = Number(body.episode_number);
+    if (!Number.isInteger(episodeNumber) || episodeNumber <= 0) {
+      return res.status(400).json({ error: 'Positive integer episode_number required' });
+    }
+
+    const titleEn = String(body.title_en || `Episode ${episodeNumber}`).trim();
+    const titleKm = String(body.title_km || `ភាគទី ${episodeNumber}`).trim();
+    const captionEn = String(body.caption_en || '').trim();
+    const captionKm = String(body.caption_km || captionEn).trim();
+    const streamType =
+      body.stream_type === 'hls' || videoUrl.toLowerCase().includes('.m3u8')
+        ? 'hls'
+        : 'mp4';
+    const durationSec = Math.max(5, Number(body.duration_sec) || 60);
+
+    try {
+      db.exec('BEGIN');
+      const info = db
+        .prepare(`
+          INSERT INTO episodes (
+            drama_id, episode_number, title_en, title_km,
+            caption_en, caption_km, video_url, stream_type,
+            thumbnail_url, duration_sec
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          dramaId,
+          episodeNumber,
+          titleEn,
+          titleKm,
+          captionEn,
+          captionKm,
+          videoUrl,
+          streamType,
+          drama.poster_url,
+          durationSec,
+        );
+
+      db.prepare(
+        'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
+      ).run(dramaId, dramaId);
+      db.exec('COMMIT');
+
+      const episode = db
+        .prepare('SELECT * FROM episodes WHERE id = ?')
+        .get(Number(info.lastInsertRowid));
+      return res.status(201).json({ episode });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      if (String(err.message).includes('UNIQUE')) {
+        return res
+          .status(409)
+          .json({ error: `Episode ${episodeNumber} already exists` });
+      }
+      throw err;
+    }
+  });
+
+  router.delete('/episodes/:id', requireAdmin, (req, res) => {
+    const episodeId = Number(req.params.id);
+    if (!Number.isInteger(episodeId) || episodeId <= 0) {
+      return res.status(400).json({ error: 'Invalid episode id' });
+    }
+    const ep = db
+      .prepare('SELECT id, drama_id FROM episodes WHERE id = ?')
+      .get(episodeId);
+    if (!ep) {
+      return res.status(404).json({ error: 'Episode not found' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM episodes WHERE id = ?').run(episodeId);
+      db.prepare(
+        'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
+      ).run(ep.drama_id, ep.drama_id);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return res.json({ ok: true, deleted_id: episodeId });
+  });
+
+  return router;
+}

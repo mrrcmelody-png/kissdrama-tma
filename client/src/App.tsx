@@ -1,0 +1,439 @@
+import { Bookmark, Film, Home, User as UserIcon } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AdminModal } from './components/AdminModal';
+import { DiscoverView } from './components/DiscoverView';
+import { DramaDetailModal } from './components/DramaDetailModal';
+import { MyListView } from './components/MyListView';
+import { ProfileView } from './components/ProfileView';
+import { SearchModal } from './components/SearchModal';
+import { VerticalPlayer } from './components/VerticalPlayer';
+import {
+  authenticateTelegram,
+  getDramas,
+  getFavorites,
+  getShotsFeed,
+  getWatchHistory,
+  toggleDramaFavorite,
+  toggleEpisodeLike,
+} from './lib/api';
+import { t } from './lib/i18n';
+import { initTelegramWebApp, triggerHaptic } from './lib/telegram';
+import type {
+  Drama,
+  FeedItem,
+  Lang,
+  TabKey,
+  User,
+  WatchHistoryItem,
+} from './types';
+
+export function App() {
+  const [lang, setLang] = useState<Lang>(() => {
+    const saved = localStorage.getItem('kissdrama_lang');
+    return saved === 'en' || saved === 'km' ? saved : 'km';
+  });
+
+  // Start on Home/Discover like ReelShort; deep links jump straight to Shorts
+  const [tab, setTab] = useState<TabKey>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('drama') ? 'shorts' : 'discover';
+  });
+
+  const [user, setUser] = useState<User | null>(null);
+  const [authMode, setAuthMode] = useState<'telegram' | 'dev'>('dev');
+  const [authReady, setAuthReady] = useState(false);
+
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [resumeTimeSec, setResumeTimeSec] = useState(0);
+  const [muted, setMuted] = useState(true);
+  const [autoPlayNext, setAutoPlayNext] = useState(true);
+
+  const [allDramas, setAllDramas] = useState<Drama[]>([]);
+  const [dramas, setDramas] = useState<Drama[]>([]);
+  const [genres, setGenres] = useState<string[]>([]);
+  const [selectedGenre, setSelectedGenre] = useState('All');
+  const [dramasLoading, setDramasLoading] = useState(true);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [favorites, setFavorites] = useState<Drama[]>([]);
+  const [history, setHistory] = useState<WatchHistoryItem[]>([]);
+
+  const [detailDramaId, setDetailDramaId] = useState<number | null>(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+
+  const strings = t(lang);
+
+  useEffect(() => {
+    localStorage.setItem('kissdrama_lang', lang);
+  }, [lang]);
+
+  useEffect(() => {
+    const tgEnv = initTelegramWebApp();
+    authenticateTelegram(tgEnv.initData)
+      .then((res) => {
+        setUser(res.user);
+        setAuthMode(res.mode);
+      })
+      .catch((err) => console.error('Auth error:', err))
+      .finally(() => setAuthReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const linkDramaId = params.get('drama') ? Number(params.get('drama')) : undefined;
+    const linkEpNum = params.get('ep') ? Number(params.get('ep')) : undefined;
+
+    setFeedLoading(true);
+    getShotsFeed(linkDramaId)
+      .then((res) => {
+        setFeed(res.feed);
+        if (linkDramaId && linkEpNum) {
+          const idx = res.feed.findIndex(
+            (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
+          );
+          if (idx >= 0) setActiveIndex(idx);
+        }
+      })
+      .catch((err) => console.error('Feed error:', err))
+      .finally(() => setFeedLoading(false));
+  }, [authReady]);
+
+  const refreshCatalog = useCallback(() => {
+    if (!authReady) return;
+    getDramas()
+      .then((res) => {
+        setAllDramas(res.dramas);
+        if (res.genres.length > 0) setGenres(res.genres);
+      })
+      .catch(() => {});
+    getDramas({ genre: selectedGenre })
+      .then((res) => {
+        setDramas(res.dramas);
+      })
+      .catch(() => {});
+    getShotsFeed()
+      .then((res) => setFeed(res.feed))
+      .catch(() => {});
+  }, [authReady, selectedGenre]);
+
+  // Load unfiltered catalog once for Hero / TOP / Hot Movie modal
+  useEffect(() => {
+    if (!authReady) return;
+    getDramas()
+      .then((res) => {
+        setAllDramas(res.dramas);
+        if (res.genres.length > 0) setGenres(res.genres);
+      })
+      .catch(() => {});
+  }, [authReady]);
+
+  // Filtered dramas for Discover grid
+  useEffect(() => {
+    if (!authReady) return;
+    setDramasLoading(true);
+    getDramas({ genre: selectedGenre })
+      .then((res) => {
+        setDramas(res.dramas);
+        if (res.genres.length > 0) setGenres(res.genres);
+      })
+      .catch((err) => console.error('Dramas error:', err))
+      .finally(() => setDramasLoading(false));
+  }, [authReady, selectedGenre]);
+
+  const refreshMyList = useCallback(() => {
+    if (!authReady) return;
+    Promise.all([getFavorites(), getWatchHistory()])
+      .then(([favRes, histRes]) => {
+        setFavorites(favRes.dramas);
+        setHistory(histRes.history);
+      })
+      .catch(() => {});
+  }, [authReady]);
+
+  useEffect(() => {
+    if (tab === 'mylist') {
+      refreshMyList();
+    }
+  }, [tab, refreshMyList]);
+
+  async function handleToggleLike(item: FeedItem, forceLike = false) {
+    if (forceLike && item.is_liked) return;
+    triggerHaptic('light');
+
+    const nextLiked = !item.is_liked;
+    const delta = nextLiked ? 1 : -1;
+    setFeed((prev) =>
+      prev.map((f) =>
+        f.id === item.id
+          ? {
+              ...f,
+              is_liked: nextLiked,
+              likes_count: Math.max(0, f.likes_count + delta),
+            }
+          : f,
+      ),
+    );
+
+    try {
+      const res = await toggleEpisodeLike(item.id);
+      setFeed((prev) =>
+        prev.map((f) =>
+          f.id === item.id
+            ? { ...f, is_liked: res.is_liked, likes_count: res.likes_count }
+            : f,
+        ),
+      );
+    } catch {
+      setFeed((prev) =>
+        prev.map((f) =>
+          f.id === item.id
+            ? { ...f, is_liked: item.is_liked, likes_count: item.likes_count }
+            : f,
+        ),
+      );
+    }
+  }
+
+  async function handleToggleFavorite(dramaId: number) {
+    triggerHaptic('medium');
+    try {
+      const res = await toggleDramaFavorite(dramaId);
+      setFeed((prev) =>
+        prev.map((f) =>
+          f.drama_id === dramaId
+            ? { ...f, is_favorite_drama: res.is_favorite }
+            : f,
+        ),
+      );
+      setDramas((prev) =>
+        prev.map((d) =>
+          d.id === dramaId ? { ...d, is_favorite: res.is_favorite } : d,
+        ),
+      );
+      setAllDramas((prev) =>
+        prev.map((d) =>
+          d.id === dramaId ? { ...d, is_favorite: res.is_favorite } : d,
+        ),
+      );
+      if (tab === 'mylist') {
+        refreshMyList();
+      }
+    } catch {
+      // Ignore unauthenticated error
+    }
+  }
+
+  async function jumpToDramaEpisode(
+    dramaId: number,
+    episodeNumber = 1,
+    resumeSec = 0,
+  ) {
+    triggerHaptic('light');
+    setDetailDramaId(null);
+    setSearchOpen(false);
+    setTab('shorts');
+    setResumeTimeSec(resumeSec);
+
+    const existingIdx = feed.findIndex(
+      (f) => f.drama_id === dramaId && f.episode_number === episodeNumber,
+    );
+    if (existingIdx >= 0) {
+      setActiveIndex(existingIdx);
+      return;
+    }
+
+    setFeedLoading(true);
+    try {
+      const res = await getShotsFeed(dramaId);
+      setFeed(res.feed);
+      const targetIdx = res.feed.findIndex(
+        (f) => f.drama_id === dramaId && f.episode_number === episodeNumber,
+      );
+      setActiveIndex(targetIdx >= 0 ? targetIdx : 0);
+    } finally {
+      setFeedLoading(false);
+    }
+  }
+
+  function switchTab(nextTab: TabKey) {
+    triggerHaptic('light');
+    setTab(nextTab);
+  }
+
+  const searchResults = searchQuery.trim()
+    ? allDramas.filter((d) => {
+        const q = searchQuery.trim().toLowerCase();
+        return (
+          d.title_en.toLowerCase().includes(q) ||
+          d.title_km.toLowerCase().includes(q) ||
+          d.genre.toLowerCase().includes(q) ||
+          d.tags.some((tag) => tag.toLowerCase().includes(q))
+        );
+      })
+    : allDramas;
+
+  const hotDramas = [...allDramas].sort((a, b) => b.views_count - a.views_count);
+
+  return (
+    <div className="relative mx-auto flex h-full w-full max-w-md flex-col overflow-hidden bg-black shadow-2xl sm:border-x sm:border-white/10">
+      <main className="relative min-h-0 flex-1">
+        {tab === 'discover' && (
+          <DiscoverView
+            dramas={dramas}
+            allDramas={allDramas}
+            genres={genres}
+            selectedGenre={selectedGenre}
+            lang={lang}
+            loading={dramasLoading}
+            onChangeGenre={setSelectedGenre}
+            onToggleLang={() => setLang((l) => (l === 'km' ? 'en' : 'km'))}
+            onOpenSearch={() => setSearchOpen(true)}
+            onOpenDrama={(id) => setDetailDramaId(id)}
+            onPlayDrama={(id, ep = 1) => jumpToDramaEpisode(id, ep, 0)}
+          />
+        )}
+
+        {tab === 'shorts' && (
+          <VerticalPlayer
+            feed={feed}
+            activeIndex={activeIndex}
+            lang={lang}
+            muted={muted}
+            autoPlayNext={autoPlayNext}
+            loading={feedLoading}
+            resumeTimeSec={resumeTimeSec}
+            onChangeIndex={(idx) => {
+              setResumeTimeSec(0);
+              setActiveIndex(idx);
+            }}
+            onToggleMute={() => setMuted((m) => !m)}
+            onToggleLike={handleToggleLike}
+            onToggleFavorite={handleToggleFavorite}
+            onOpenDramaDetail={(id) => setDetailDramaId(id)}
+            onJumpToDramaEpisode={(dramaId, epNum) =>
+              jumpToDramaEpisode(dramaId, epNum, 0)
+            }
+          />
+        )}
+
+        {tab === 'mylist' && (
+          <MyListView
+            lang={lang}
+            history={history}
+            favorites={favorites}
+            onPlayEpisode={jumpToDramaEpisode}
+            onOpenDrama={(id) => setDetailDramaId(id)}
+            onGoDiscover={() => switchTab('discover')}
+          />
+        )}
+
+        {tab === 'profile' && (
+          <ProfileView
+            user={user}
+            authMode={authMode}
+            lang={lang}
+            autoPlayNext={autoPlayNext}
+            startMuted={muted}
+            onChangeLang={setLang}
+            onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
+            onToggleStartMuted={() => setMuted((v) => !v)}
+            onOpenAdmin={() => setAdminOpen(true)}
+          />
+        )}
+      </main>
+
+      {/* Bottom Navigation Bar */}
+      <nav className="z-40 grid grid-cols-4 border-t border-white/10 bg-black/95 backdrop-blur-lg safe-bottom">
+        <NavButton
+          active={tab === 'discover'}
+          label={strings.tabHome}
+          icon={<Home className="h-5 w-5" />}
+          onClick={() => switchTab('discover')}
+        />
+        <NavButton
+          active={tab === 'shorts'}
+          label={strings.tabShorts}
+          icon={<Film className="h-5 w-5" />}
+          onClick={() => switchTab('shorts')}
+        />
+        <NavButton
+          active={tab === 'mylist'}
+          label={strings.tabMyList}
+          icon={<Bookmark className="h-5 w-5" />}
+          onClick={() => switchTab('mylist')}
+        />
+        <NavButton
+          active={tab === 'profile'}
+          label={strings.tabProfile}
+          icon={<UserIcon className="h-5 w-5" />}
+          onClick={() => switchTab('profile')}
+        />
+      </nav>
+
+      {/* ReelShort-style Search Modal */}
+      <SearchModal
+        open={searchOpen}
+        lang={lang}
+        query={searchQuery}
+        results={searchResults}
+        hotDramas={hotDramas}
+        onChangeQuery={setSearchQuery}
+        onSelectDrama={(id) => {
+          setSearchOpen(false);
+          setDetailDramaId(id);
+        }}
+        onClose={() => setSearchOpen(false)}
+      />
+
+      {/* Drama Detail Sheet */}
+      <DramaDetailModal
+        dramaId={detailDramaId}
+        lang={lang}
+        onClose={() => setDetailDramaId(null)}
+        onPlayEpisode={jumpToDramaEpisode}
+        onToggleFavorite={handleToggleFavorite}
+      />
+
+      {/* Admin Studio Modal */}
+      <AdminModal
+        open={adminOpen}
+        lang={lang}
+        dramas={allDramas}
+        onClose={() => setAdminOpen(false)}
+        onChanged={refreshCatalog}
+      />
+    </div>
+  );
+}
+
+function NavButton({
+  active,
+  label,
+  icon,
+  onClick,
+}: {
+  active: boolean;
+  label: string;
+  icon: React.ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
+        active ? 'text-[#E52E2E]' : 'text-white/55 hover:text-white'
+      }`}
+    >
+      {icon}
+      <span className="text-[10px] font-bold">{label}</span>
+    </button>
+  );
+}
+export default App;

@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: kissdrama-tma
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm run render-build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: NODE_ENV
+        value: production
+      - key: ALLOW_DEV_AUTH
+        value: "false"
+      - key: ENABLE_BOT_POLLING
+        value: "true"
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_KEY
+        sync: false
+      - key: ADMIN_TELEGRAM_IDS
+        sync: false

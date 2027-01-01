@@ -1,0 +1,74 @@
+import express from 'express';
+import { upsertUser } from '../db.js';
+import {
+  signSessionToken,
+  verifyTelegramInitData,
+} from '../auth/telegramAuth.js';
+
+export function createAuthRouter(db, config) {
+  const router = express.Router();
+
+  /**
+   * POST /api/auth/telegram
+   * Body: { initData?: string, devProfile?: { id, first_name, username } }
+   * Verifies Telegram WebApp initData HMAC-SHA256, or allows dev fallback when enabled.
+   */
+  router.post('/telegram', (req, res) => {
+    const { initData, devProfile } = req.body || {};
+
+    if (initData && typeof initData === 'string' && initData.trim().length > 0) {
+      const verified = verifyTelegramInitData(initData, config.botToken);
+      if (!verified.ok) {
+        return res.status(401).json({
+          error: 'Invalid Telegram initData',
+          reason: verified.reason,
+        });
+      }
+
+      const user = upsertUser(db, {
+        ...verified.user,
+        is_dev: false,
+      });
+      const token = signSessionToken(
+        { uid: user.id, tid: user.telegram_id },
+        config.authSecret,
+      );
+      return res.json({ token, user, mode: 'telegram' });
+    }
+
+    if (config.allowDevAuth) {
+      const profile = {
+        telegram_id: String(devProfile?.id || '999000111'),
+        username: devProfile?.username || 'morokot_dev',
+        first_name: devProfile?.first_name || 'MOROKOT',
+        last_name: devProfile?.last_name || null,
+        language_code: devProfile?.language_code || 'km',
+        is_dev: true,
+      };
+      const user = upsertUser(db, profile);
+      const token = signSessionToken(
+        { uid: user.id, tid: user.telegram_id, dev: true },
+        config.authSecret,
+      );
+      return res.json({ token, user, mode: 'dev' });
+    }
+
+    return res.status(401).json({
+      error: 'Telegram initData is required',
+      reason: 'missing_init_data',
+    });
+  });
+
+  /**
+   * GET /api/auth/me
+   * Returns current authenticated user or 401.
+   */
+  router.get('/me', (req, res) => {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    return res.json({ user: req.user });
+  });
+
+  return router;
+}
