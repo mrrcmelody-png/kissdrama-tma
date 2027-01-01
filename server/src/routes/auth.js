@@ -5,7 +5,7 @@ import {
   verifyTelegramInitData,
 } from '../auth/telegramAuth.js';
 
-export function createAuthRouter(db, config) {
+export function createAuthRouter(db, config, store = null) {
   const router = express.Router();
 
   /**
@@ -29,6 +29,7 @@ export function createAuthRouter(db, config) {
         ...verified.user,
         is_dev: false,
       });
+      store?.markStateDirty();
       const token = signSessionToken(
         { uid: user.id, tid: user.telegram_id },
         config.authSecret,
@@ -46,6 +47,7 @@ export function createAuthRouter(db, config) {
         is_dev: true,
       };
       const user = upsertUser(db, profile);
+      store?.markStateDirty();
       const token = signSessionToken(
         { uid: user.id, tid: user.telegram_id, dev: true },
         config.authSecret,

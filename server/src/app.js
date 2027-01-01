@@ -10,10 +10,16 @@ import { createAuthRouter } from './routes/auth.js';
 import { createBotWebhookRouter } from './routes/botWebhook.js';
 import { createDramasRouter } from './routes/dramas.js';
 import { createEpisodesRouter } from './routes/episodes.js';
+import { syncCatalogToR2 } from './storage/catalogSync.js';
 
 export function createApp(db, config) {
   const app = express();
-  const store = createRuntimeStore(db);
+  const store = createRuntimeStore(db, {
+    onSyncNeeded:
+      config.r2?.enabled && !config.r2?.skipNetworkSync
+        ? () => syncCatalogToR2(db, config.r2, config.authSecret)
+        : null,
+  });
   store.startFlushTimer();
 
   app.set('trust proxy', 1);
@@ -76,7 +82,7 @@ export function createApp(db, config) {
   app.use('/api/bot', createBotWebhookRouter(config));
 
   app.use('/api/', generalLimiter);
-  app.use('/api/auth', authLimiter, createAuthRouter(db, config));
+  app.use('/api/auth', authLimiter, createAuthRouter(db, config, store));
   app.use('/api/dramas', createDramasRouter(db, requireAuth, store));
   app.use('/api/episodes', createEpisodesRouter(db, requireAuth, store, config));
   app.use('/api/admin', adminLimiter, createAdminRouter(db, config, store));

@@ -40,7 +40,7 @@ export function createAdminRouter(db, config, store = null) {
 
   function triggerR2Sync() {
     if (!config.r2?.enabled || config.r2?.skipNetworkSync) return;
-    syncCatalogToR2(db, config.r2).catch((err) => {
+    syncCatalogToR2(db, config.r2, config.authSecret).catch((err) => {
       console.error('[r2-sync] snapshot upload failed:', err.message);
     });
   }

@@ -19,11 +19,11 @@ if (existingCount === 0) {
   let restoredFromR2 = false;
   if (config.r2?.enabled) {
     try {
-      const res = await restoreCatalogFromR2(db, config.r2);
+      const res = await restoreCatalogFromR2(db, config.r2, config.authSecret);
       if (res.restored) {
         restoredFromR2 = true;
         console.log(
-          `[r2-sync] Restored ${res.dramaCount} dramas (${res.episodeCount} episodes) from Cloudflare R2.`,
+          `[r2-sync] Restored ${res.dramaCount} dramas, ${res.episodeCount} episodes, ${res.userCount || 0} users from Cloudflare R2.`,
         );
       }
     } catch (err) {
@@ -36,7 +36,7 @@ if (existingCount === 0) {
     if (seedResult.seeded) {
       console.log(`[seed] Seeded ${seedResult.dramaCount} dramas into SQLite.`);
       if (config.r2?.enabled) {
-        syncCatalogToR2(db, config.r2).catch((err) =>
+        syncCatalogToR2(db, config.r2, config.authSecret).catch((err) =>
           console.error('[r2-sync] initial backup failed:', err.message),
         );
       }
@@ -65,9 +65,9 @@ if (config.botMode === 'webhook') {
   });
 }
 
-function shutdown() {
+async function shutdown() {
   botPoller?.stop();
-  app.locals.store?.stop();
+  await app.locals.store?.stop();
   server.close(() => {
     db.close();
     process.exit(0);

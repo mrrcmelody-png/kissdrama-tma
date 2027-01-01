@@ -1,14 +1,21 @@
 /**
- * In-memory catalog/feed TTL cache + buffered view counter batcher.
- * Prevents SQLite write-lock contention during concurrent viewer spikes.
+ * In-memory catalog/feed TTL cache + buffered view counter batcher + dirty-state sync trigger.
+ * Prevents SQLite write-lock contention during concurrent viewer spikes and triggers
+ * periodic R2 state backups without blocking API responses.
  */
 export function createRuntimeStore(
   db,
-  { catalogTtlMs = 30_000, flushIntervalMs = 10_000, maxCacheKeys = 100 } = {},
+  {
+    catalogTtlMs = 30_000,
+    flushIntervalMs = 10_000,
+    maxCacheKeys = 100,
+    onSyncNeeded = null,
+  } = {},
 ) {
   const cache = new Map();
   const pendingEpisodes = new Map(); // episodeId -> count
   const pendingDramas = new Map(); // dramaId -> count
+  let stateDirty = false;
   let flushTimer = null;
 
   function getCached(key, loader) {
@@ -29,6 +36,10 @@ export function createRuntimeStore(
 
   function invalidateCatalog() {
     cache.clear();
+  }
+
+  function markStateDirty() {
+    stateDirty = true;
   }
 
   function queueEpisodeView(episodeId, dramaId) {
@@ -69,7 +80,6 @@ export function createRuntimeStore(
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
-      // Restore buffered counts on transient write error so views aren't lost
       for (const [epId, count] of epEntries) {
         pendingEpisodes.set(epId, (pendingEpisodes.get(epId) || 0) + count);
       }
@@ -80,19 +90,32 @@ export function createRuntimeStore(
     }
 
     invalidateCatalog();
+    stateDirty = true;
     return {
       episodesFlushed: epEntries.length,
       dramasFlushed: dramaEntries.length,
     };
   }
 
+  function flushAll() {
+    const viewResult = flushViews();
+    if (stateDirty && typeof onSyncNeeded === 'function') {
+      stateDirty = false;
+      Promise.resolve(onSyncNeeded()).catch((err) => {
+        stateDirty = true;
+        console.error('[store] background state sync error:', err.message);
+      });
+    }
+    return viewResult;
+  }
+
   function startFlushTimer() {
     if (flushTimer) return;
     flushTimer = setInterval(() => {
       try {
-        flushViews();
+        flushAll();
       } catch (err) {
-        console.error('[store] flushViews error:', err.message);
+        console.error('[store] flushAll error:', err.message);
       }
     }, flushIntervalMs);
     if (typeof flushTimer.unref === 'function') {
@@ -100,15 +123,19 @@ export function createRuntimeStore(
     }
   }
 
-  function stop() {
+  async function stop() {
     if (flushTimer) {
       clearInterval(flushTimer);
       flushTimer = null;
     }
     try {
       flushViews();
+      if (stateDirty && typeof onSyncNeeded === 'function') {
+        stateDirty = false;
+        await onSyncNeeded();
+      }
     } catch (err) {
-      console.error('[store] final flushViews error:', err.message);
+      console.error('[store] final sync error:', err.message);
     }
   }
 
@@ -118,15 +145,18 @@ export function createRuntimeStore(
     return {
       cacheEntries: cache.size,
       pendingViewEvents,
+      stateDirty,
     };
   }
 
   return {
     getCached,
     invalidateCatalog,
+    markStateDirty,
     queueEpisodeView,
     getPendingEpisodeViews,
     flushViews,
+    flushAll,
     startFlushTimer,
     stop,
     stats,

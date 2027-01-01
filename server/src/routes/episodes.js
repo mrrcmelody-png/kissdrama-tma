@@ -11,7 +11,7 @@ export function createEpisodesRouter(
 
   function triggerR2Sync() {
     if (!config?.r2?.enabled || config?.r2?.skipNetworkSync) return;
-    syncCatalogToR2(db, config.r2).catch((err) => {
+    syncCatalogToR2(db, config.r2, config.authSecret).catch((err) => {
       console.error('[r2-sync] comment backup failed:', err.message);
     });
   }
@@ -153,6 +153,7 @@ export function createEpisodesRouter(
       .prepare('SELECT likes_count FROM episodes WHERE id = ?')
       .get(episodeId);
 
+    store?.markStateDirty();
     res.json({
       episode_id: episodeId,
       is_liked: isLiked,
@@ -260,6 +261,7 @@ export function createEpisodesRouter(
         updated_at = datetime('now')
     `).run(req.user.id, dramaId, episodeId, progressSec);
 
+    store?.markStateDirty();
     res.json({ ok: true, drama_id: dramaId, episode_id: episodeId, progress_sec: progressSec });
   });
 

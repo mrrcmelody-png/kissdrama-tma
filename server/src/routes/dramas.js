@@ -192,6 +192,7 @@ export function createDramasRouter(db, requireAuth, store = null) {
         req.user.id,
         dramaId,
       );
+      store?.markStateDirty();
       return res.json({ drama_id: dramaId, is_favorite: false });
     }
 
@@ -199,6 +200,7 @@ export function createDramasRouter(db, requireAuth, store = null) {
       req.user.id,
       dramaId,
     );
+    store?.markStateDirty();
     return res.json({ drama_id: dramaId, is_favorite: true });
   });
 

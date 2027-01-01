@@ -12,6 +12,8 @@ import { initDatabase } from '../src/db.js';
 import { createRateLimiter } from '../src/middleware/rateLimit.js';
 import { seedDatabase } from '../src/seed.js';
 import {
+  decryptStatePayload,
+  encryptStatePayload,
   exportCatalogSnapshot,
   importCatalogSnapshot,
 } from '../src/storage/catalogSync.js';
@@ -535,13 +537,55 @@ test('exportCatalogSnapshot and importCatalogSnapshot preserve uploaded dramas a
     .run(customDramaId);
 
   const snapshot = exportCatalogSnapshot(sourceDb);
+
+  // Also add user, favorite, watch history & comment and test encrypted full-state restore
+  const userInfo = sourceDb
+    .prepare(
+      `INSERT INTO users (telegram_id, username, first_name) VALUES ('5551234', 'dara_user', 'Dara')`,
+    )
+    .run();
+  const uid = Number(userInfo.lastInsertRowid);
+  const epRow = sourceDb
+    .prepare('SELECT id FROM episodes WHERE drama_id = ?')
+    .get(customDramaId);
+  sourceDb
+    .prepare('INSERT INTO user_favorites (user_id, drama_id) VALUES (?, ?)')
+    .run(uid, customDramaId);
+  sourceDb
+    .prepare(
+      'INSERT INTO watch_history (user_id, drama_id, episode_id, progress_sec) VALUES (?, ?, ?, 18.5)',
+    )
+    .run(uid, customDramaId, epRow.id);
+  sourceDb
+    .prepare(
+      `INSERT INTO episode_comments (episode_id, user_id, author_name, body) VALUES (?, ?, 'Dara', 'Awesome!')`,
+    )
+    .run(epRow.id, uid);
+
+  const fullSnapshot = exportCatalogSnapshot(sourceDb, { includeUsers: true });
+  const encrypted = encryptStatePayload(fullSnapshot, TEST_AUTH_SECRET);
+  assert.equal(encrypted.alg, 'aes-256-gcm');
+  assert.throws(() => decryptStatePayload(encrypted, 'wrong-secret-key'));
+  const decrypted = decryptStatePayload(encrypted, TEST_AUTH_SECRET);
   sourceDb.close();
 
   // Simulate fresh Render container with empty SQLite DB
   const freshDb = initDatabase(':memory:');
-  const restored = importCatalogSnapshot(freshDb, snapshot);
+  const restored = importCatalogSnapshot(freshDb, decrypted);
   assert.equal(restored.restored, true);
   assert.equal(restored.dramaCount, snapshot.dramas.length);
+  assert.equal(restored.userCount, 1);
+  assert.equal(restored.commentCount, 1);
+
+  const restoredUser = freshDb
+    .prepare('SELECT * FROM users WHERE telegram_id = ?')
+    .get('5551234');
+  assert.equal(restoredUser.username, 'dara_user');
+
+  const restoredHist = freshDb
+    .prepare('SELECT * FROM watch_history WHERE user_id = ?')
+    .get(restoredUser.id);
+  assert.equal(restoredHist.progress_sec, 18.5);
 
   const found = freshDb
     .prepare('SELECT * FROM dramas WHERE slug = ?')
