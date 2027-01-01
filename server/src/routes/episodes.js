@@ -559,6 +559,7 @@ export function createEpisodesRouter(
       .prepare('SELECT likes_count FROM episode_comments WHERE id = ?')
       .get(commentId);
 
+    store?.markStateDirty();
     res.json({
       comment_id: commentId,
       is_liked: isLiked,
