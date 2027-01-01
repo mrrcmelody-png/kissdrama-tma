@@ -33,7 +33,7 @@ interface AdminModalProps {
   open: boolean;
   lang: Lang;
   dramas: Drama[];
-  initialView?: 'list' | 'newDrama' | 'profile';
+  initialView?: 'post' | 'list' | 'newDrama' | 'profile';
   onClose: () => void;
   onChanged: () => void;
 }
@@ -42,7 +42,7 @@ export function AdminModal({
   open,
   lang,
   dramas,
-  initialView = 'list',
+  initialView = 'post',
   onClose,
   onChanged,
 }: AdminModalProps) {
@@ -50,13 +50,16 @@ export function AdminModal({
   const [adminKey, setAdminKey] = useState(
     () => localStorage.getItem('kissdrama_admin_key') || '',
   );
+  const [showKeyBox, setShowKeyBox] = useState(false);
   const [canManage, setCanManage] = useState(false);
   const [requiresKey, setRequiresKey] = useState(false);
   const [r2Configured, setR2Configured] = useState(false);
   const [notifiableUsers, setNotifiableUsers] = useState(0);
   const [notifyUsers, setNotifyUsers] = useState(true);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const [view, setView] = useState<'list' | 'newDrama' | 'episodes' | 'profile'>('list');
+  const [view, setView] = useState<
+    'post' | 'list' | 'newDrama' | 'episodes' | 'profile'
+  >('post');
 
   // Admin Public Profile
   const [profName, setProfName] = useState('ផួង ស្រីលីន');
@@ -109,6 +112,7 @@ export function AdminModal({
   useEffect(() => {
     if (!open) return;
     setView(initialView);
+    setShowKeyBox(false);
     setMessage(null);
     getAdminStatus(adminKey || undefined)
       .then((res) => {
@@ -139,11 +143,30 @@ export function AdminModal({
       .catch(() => setCanManage(false));
   }, [open, adminKey, initialView]);
 
+  // Keep selectedDrama synced cleanly for 1-click Quick Post
+  useEffect(() => {
+    if (!open || !canManage) return;
+    if (dramas.length > 0 && (!selectedDrama || !dramas.some((d) => d.id === selectedDrama.id))) {
+      const targetDrama = dramas[0];
+      setSelectedDrama(targetDrama);
+      getDramaDetail(targetDrama.id)
+        .then((detail) => {
+          setEpisodes(detail.episodes);
+          const nextNum =
+            detail.episodes.length > 0
+              ? Math.max(...detail.episodes.map((e) => e.episode_number)) + 1
+              : 1;
+          setEpNum(nextNum);
+        })
+        .catch(() => {});
+    }
+  }, [open, canManage, dramas, selectedDrama]);
+
   if (!open) return null;
 
-  async function openDramaEpisodes(drama: Drama) {
+  async function selectDramaForPosting(drama: Drama, nextView: 'post' | 'episodes' = 'episodes') {
     setSelectedDrama(drama);
-    setView('episodes');
+    setView(nextView);
     setMessage(null);
     const detail = await getDramaDetail(drama.id);
     setEpisodes(detail.episodes);
@@ -152,6 +175,10 @@ export function AdminModal({
         ? Math.max(...detail.episodes.map((e) => e.episode_number)) + 1
         : 1;
     setEpNum(nextNum);
+  }
+
+  async function openDramaEpisodes(drama: Drama) {
+    await selectDramaForPosting(drama, 'episodes');
   }
 
   async function handleCreateDrama(e: React.FormEvent) {
@@ -197,24 +224,49 @@ export function AdminModal({
 
   async function handleAddEpisode(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedDrama) return;
     if (epPostKind === 'photo' && epPhotoUrls.length === 0) {
-      setMessage('Please upload or add at least 1 photo first.');
+      setMessage('សូមជ្រើសរើស ឬដាក់ Link រូបភាពយ៉ាងតិច ១ សន្លឹកជាមុនសិន។');
+      return;
+    }
+    if (epPostKind === 'video' && !epVideoUrl.trim()) {
+      setMessage('សូម Upload វីដេអូ ឬដាក់ Video URL ជាមុនសិន។');
       return;
     }
     setBusy(true);
     setMessage(null);
     try {
+      let targetDrama = selectedDrama || dramas[0] || null;
+      if (!targetDrama) {
+        const created = await adminCreateDrama(
+          {
+            title_en: 'LinFafa VIP8',
+            title_km: 'ឈុតពិសេស LinFafa VIP8',
+            synopsis_en: 'Exclusive short videos & photo stories.',
+            synopsis_km: 'ឈុតវីដេអូ និងរូបភាពពិសេសៗប្រចាំថ្ងៃ។',
+            genre: 'Romance',
+            tags: ['VIP8', 'Hot'],
+            poster_url: profPhotoUrl || POSTER_PRESETS[0],
+            is_featured: true,
+            is_hot: true,
+            notify_users: false,
+          },
+          adminKey || undefined,
+        );
+        targetDrama = created.drama;
+        setSelectedDrama(targetDrama);
+      }
+
       const added = await adminAddEpisode(
-        selectedDrama.id,
+        targetDrama.id,
         {
           episode_number: epNum,
-          title_en: epTitleEn.trim() || epTitleKm.trim() || `Episode ${epNum}`,
-          title_km: epTitleKm.trim() || epTitleEn.trim() || `ភាគទី ${epNum}`,
+          title_en: epTitleEn.trim() || epTitleKm.trim() || `Video ${epNum}`,
+          title_km: epTitleKm.trim() || epTitleEn.trim() || `វីដេអូទី ${epNum}`,
           caption_en: epCaption.trim(),
           caption_km: epCaption.trim(),
           video_url: epPostKind === 'photo' ? epPhotoUrls[0] : epVideoUrl.trim(),
-          thumbnail_url: epPostKind === 'video' && epThumbUrl.trim() ? epThumbUrl.trim() : undefined,
+          thumbnail_url:
+            epPostKind === 'video' && epThumbUrl.trim() ? epThumbUrl.trim() : undefined,
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
           show_on_profile: epShowOnProfile,
           show_on_discover: epShowOnDiscover,
@@ -240,10 +292,10 @@ export function AdminModal({
       setEpPhotoUrlInput('');
       setMessage(
         added.notifiedUsers
-          ? `Post added! Sending alerts to ${added.notifiedUsers} followers.`
-          : 'Post added!',
+          ? `✅ ផុសជោគជ័យ! កំពុងផ្ញើដំណឹងទៅ Followers ${added.notifiedUsers} នាក់។`
+          : '✅ បានផុសឡើងជោគជ័យ!',
       );
-      await openDramaEpisodes(selectedDrama);
+      await selectDramaForPosting(targetDrama, view === 'post' ? 'post' : 'episodes');
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to add post');
@@ -564,68 +616,72 @@ export function AdminModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 backdrop-blur-sm sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/90 sm:items-center"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border-t border-white/10 bg-[#0d0d10] p-4 pb-7 shadow-2xl no-scrollbar sm:rounded-3xl sm:border"
+        className="flex h-full w-full max-w-md flex-col bg-[#0d0d10] shadow-2xl safe-top sm:h-[92dvh] sm:rounded-3xl sm:border sm:border-white/10"
       >
-        <div className="mb-4 flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-black text-white">{strings.adminStudio}</h2>
-            <p className="text-[11px] text-white/55">{strings.adminSubtitle}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
-            aria-label={strings.close}
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        {(requiresKey || !canManage) && (
-          <div className="mb-4 space-y-2 rounded-2xl bg-white/5 p-3 ring-1 ring-white/10">
-            <label className="block text-[11px] font-bold text-white/75">
-              ADMIN_KEY
-            </label>
-            <input
-              type="password"
-              value={adminKey}
-              onChange={(e) => {
-                setAdminKey(e.target.value);
-                localStorage.setItem('kissdrama_admin_key', e.target.value);
-              }}
-              placeholder="Enter ADMIN_KEY from .env"
-              className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
-            />
-          </div>
-        )}
-
-        {message && (
-          <div className="mb-3 rounded-xl bg-[#E52E2E]/20 px-3 py-2 text-xs font-semibold text-white ring-1 ring-[#E52E2E]/50">
-            {message}
-          </div>
-        )}
-
-        {!canManage ? (
-          <p className="py-8 text-center text-xs text-white/60">
-            Admin access requires Dev Mode or a valid ADMIN_KEY / ADMIN_TELEGRAM_IDS.
-          </p>
-        ) : (
-          <>
-            {/* Navigation Pills */}
-            <div className="mb-4 flex gap-2">
+        {/* Fixed Spacious Studio Header */}
+        <div className="shrink-0 border-b border-white/10 px-4 pt-2 pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="truncate text-lg font-black text-white">
+                {strings.adminStudio}
+              </h2>
+              <p className="truncate text-[11.5px] text-white/55">
+                {strings.adminSubtitle}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {requiresKey && canManage && (
+                <button
+                  type="button"
+                  onClick={() => setShowKeyBox((v) => !v)}
+                  className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white/80 hover:bg-white/20"
+                >
+                  {showKeyBox ? 'លាក់ Key' : '🔑 Key'}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setView('list')}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                onClick={onClose}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white active:scale-95"
+                aria-label={strings.close}
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          {canManage && (
+            <div className="mt-3 flex gap-2 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                onClick={() => {
+                  setView('post');
+                  setMessage(null);
+                }}
+                className={`shrink-0 rounded-full px-4 py-2 text-xs font-extrabold transition-colors ${
+                  view === 'post' || view === 'episodes'
+                    ? 'bg-[#FE2C55] text-white'
+                    : 'bg-white/10 text-white'
+                }`}
+              >
+                🎬 ផុសថ្មី
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setView('list');
+                  setMessage(null);
+                }}
+                className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition-colors ${
                   view === 'list' ? 'bg-white text-black' : 'bg-white/10 text-white'
                 }`}
               >
-                Dramas ({dramas.length})
+                រឿង ({dramas.length})
               </button>
               <button
                 type="button"
@@ -633,14 +689,14 @@ export function AdminModal({
                   setView('newDrama');
                   setMessage(null);
                 }}
-                className={`flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                className={`flex shrink-0 items-center gap-1 rounded-full px-3.5 py-2 text-xs font-bold transition-colors ${
                   view === 'newDrama'
                     ? 'bg-[#E52E2E] text-white'
                     : 'bg-white/10 text-white'
                 }`}
               >
                 <Plus className="h-3.5 w-3.5" />
-                New Drama
+                រឿងថ្មី
               </button>
               <button
                 type="button"
@@ -648,7 +704,7 @@ export function AdminModal({
                   setView('profile');
                   setMessage(null);
                 }}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition-colors ${
                   view === 'profile'
                     ? 'bg-[#20D5EC] text-black'
                     : 'bg-white/10 text-white'
@@ -657,6 +713,43 @@ export function AdminModal({
                 {strings.adminProfileTab}
               </button>
             </div>
+          )}
+        </div>
+
+        {/* Spacious Scrollable Body */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-10 no-scrollbar safe-bottom">
+        {(!canManage || showKeyBox) && (
+          <div className="mb-4 space-y-2 rounded-2xl bg-white/5 p-3.5 ring-1 ring-white/10">
+            <label className="block text-xs font-bold text-white/80">
+              ADMIN_KEY (សម្រាប់សិទ្ធិ Admin)
+            </label>
+            <input
+              type="password"
+              value={adminKey}
+              onChange={(e) => {
+                setAdminKey(e.target.value);
+                localStorage.setItem('kissdrama_admin_key', e.target.value);
+              }}
+              placeholder="បញ្ចូល ADMIN_KEY របស់បងនៅទីនេះ..."
+              className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-3 text-sm text-white outline-none focus:border-[#FE2C55]"
+            />
+          </div>
+        )}
+
+        {message && (
+          <div className="mb-3 rounded-2xl bg-[#E52E2E]/20 px-3.5 py-2.5 text-xs font-bold text-white ring-1 ring-[#E52E2E]/50">
+            {message}
+          </div>
+        )}
+
+        {!canManage ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl bg-white/5 p-6 text-center">
+            <p className="text-sm font-semibold text-white/80">
+              សូមបញ្ចូល ADMIN_KEY ខាងលើ ដើម្បីបើកកន្លែងផុសវីដេអូ និងគ្រប់គ្រងរឿង។
+            </p>
+          </div>
+        ) : (
+          <>
 
             {view === 'profile' && (
               <form
@@ -1030,39 +1123,47 @@ export function AdminModal({
               </form>
             )}
 
-            {view === 'episodes' && selectedDrama && (
+            {(view === 'post' || (view === 'episodes' && selectedDrama)) && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                  <h3 className="truncate text-sm font-bold text-white">
-                    {lang === 'km' ? selectedDrama.title_km : selectedDrama.title_en}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setView('list')}
-                    className="text-xs font-semibold text-white/60 hover:text-white"
-                  >
-                    ← Back
-                  </button>
-                </div>
+                {dramas.length > 0 && (
+                  <div className="flex items-center gap-2 rounded-2xl bg-[#16161a] px-3 py-2.5 ring-1 ring-white/10">
+                    <Film className="h-4 w-4 shrink-0 text-[#FE2C55]" />
+                    <select
+                      value={selectedDrama?.id ?? dramas[0].id}
+                      onChange={(e) => {
+                        const chosen = dramas.find((d) => d.id === Number(e.target.value));
+                        if (chosen) selectDramaForPosting(chosen, view);
+                      }}
+                      className="min-w-0 flex-1 bg-transparent text-xs font-bold text-white outline-none"
+                    >
+                      {dramas.map((d) => (
+                        <option key={d.id} value={d.id} className="bg-[#0d0d10] text-white">
+                          {lang === 'km' ? d.title_km : d.title_en} ({d.total_episodes}{' '}
+                          {strings.episodes})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-                <form onSubmit={handleAddEpisode} className="space-y-2.5 rounded-2xl bg-[#16161a] p-3 ring-1 ring-white/10">
+                <form onSubmit={handleAddEpisode} className="space-y-3 rounded-2xl bg-[#16161a] p-3.5 ring-1 ring-white/10">
                   {/* Video vs Photo Carousel switcher */}
-                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-black p-1">
+                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-black p-1.5">
                     <button
                       type="button"
                       onClick={() => setEpPostKind('video')}
-                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
+                      className={`rounded-xl py-2.5 text-xs font-extrabold transition-colors ${
                         epPostKind === 'video'
-                          ? 'bg-[#E52E2E] text-white'
+                          ? 'bg-[#FE2C55] text-white'
                           : 'text-white/60 hover:text-white'
                       }`}
                     >
-                      🎬 វីដេអូ (MP4 / HLS)
+                      🎬 វីដេអូ (Video)
                     </button>
                     <button
                       type="button"
                       onClick={() => setEpPostKind('photo')}
-                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
+                      className={`rounded-xl py-2.5 text-xs font-extrabold transition-colors ${
                         epPostKind === 'photo'
                           ? 'bg-[#20D5EC] text-black'
                           : 'text-white/60 hover:text-white'
@@ -1072,65 +1173,36 @@ export function AdminModal({
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={epNum}
-                      onChange={(e) => setEpNum(Number(e.target.value))}
-                      placeholder="Ep #"
-                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
-                    />
-                    <input
-                      type="number"
-                      min={5}
-                      value={epDuration}
-                      onChange={(e) => setEpDuration(Number(e.target.value))}
-                      placeholder="Duration (sec)"
-                      disabled={epPostKind === 'photo'}
-                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none disabled:opacity-40"
-                    />
-                  </div>
-                  <input
-                    value={epTitleKm}
-                    onChange={(e) => setEpTitleKm(e.target.value)}
-                    placeholder="ចំណងជើង (Khmer)"
-                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
-                  />
-                  <input
-                    value={epTitleEn}
-                    onChange={(e) => setEpTitleEn(e.target.value)}
-                    placeholder="Title (English)"
-                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
-                  />
                   {epPostKind === 'video' ? (
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2">
-                        <input
-                          required
-                          value={epVideoUrl}
-                          onChange={(e) => setEpVideoUrl(e.target.value)}
-                          placeholder="Video URL (.mp4 or .m3u8 HLS)"
-                          className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
-                        />
-                        {r2Configured && (
-                          <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
-                            <Cloud className="h-3.5 w-3.5 text-[#FFB629]" />
-                            <span>Upload</span>
-                            <input
-                              type="file"
-                              accept="video/mp4,video/webm,video/quicktime"
-                              className="hidden"
-                              disabled={busy}
-                              onChange={(e) => {
-                                handleR2Upload(e.target.files?.[0], 'videos');
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        )}
-                      </div>
+                    <div className="space-y-2.5">
+                      {r2Configured && (
+                        <label className="flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-[#FE2C55]/50 bg-[#FE2C55]/10 px-4 py-4 text-center transition-colors hover:bg-[#FE2C55]/15 active:scale-[0.99]">
+                          <Cloud className="h-6 w-6 text-[#FE2C55]" />
+                          <span className="text-sm font-extrabold text-white">
+                            📤 ចុចជ្រើសរើសវីដេអូពីទូរសព្ទ (Upload R2)
+                          </span>
+                          <span className="text-[11px] text-white/60">
+                            គាំទ្រ MP4 / MOV — ចាប់រូប Thumbnail អូតូ
+                          </span>
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime"
+                            className="hidden"
+                            disabled={busy}
+                            onChange={(e) => {
+                              handleR2Upload(e.target.files?.[0], 'videos');
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                      <input
+                        required
+                        value={epVideoUrl}
+                        onChange={(e) => setEpVideoUrl(e.target.value)}
+                        placeholder="ឬបិទភ្ជាប់ Video URL (https://... .mp4 ឬ .m3u8)"
+                        className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#FE2C55]"
+                      />
 
                       {/* Captured / Custom Video Thumbnail Preview */}
                       <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 p-2">
@@ -1138,25 +1210,25 @@ export function AdminModal({
                           <img
                             src={epThumbUrl}
                             alt="Video thumbnail"
-                            className="h-12 w-9 shrink-0 rounded object-cover ring-1 ring-white/20"
+                            className="h-14 w-10 shrink-0 rounded-lg object-cover ring-1 ring-white/20"
                           />
                         ) : (
-                          <div className="flex h-12 w-9 shrink-0 items-center justify-center rounded bg-zinc-900 text-[9px] text-white/40">
+                          <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-[10px] text-white/40">
                             Thumb
                           </div>
                         )}
                         <input
                           value={epThumbUrl}
                           onChange={(e) => setEpThumbUrl(e.target.value)}
-                          placeholder="Thumbnail URL (auto-captured on video upload)"
-                          className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-[11px] text-white outline-none"
+                          placeholder="រូបភាព Thumbnail (ចាប់អូតូពេល Upload វីដេអូ)"
+                          className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                         />
                         {r2Configured && epVideoUrl.trim() && (
                           <button
                             type="button"
                             disabled={busy}
                             onClick={handleCaptureThumbFromUrl}
-                            className="shrink-0 rounded-lg bg-[#20D5EC] px-2.5 py-1.5 text-[10px] font-extrabold text-black active:scale-95 disabled:opacity-50"
+                            className="shrink-0 rounded-xl bg-[#20D5EC] px-3 py-2 text-[11px] font-extrabold text-black active:scale-95 disabled:opacity-50"
                           >
                             ចាប់រូប
                           </button>
@@ -1164,14 +1236,14 @@ export function AdminModal({
                       </div>
                     </div>
                   ) : (
-                    <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-2.5">
+                    <div className="space-y-2.5 rounded-2xl border border-white/10 bg-black/50 p-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-white/80">
+                        <span className="text-xs font-bold text-white/85">
                           រូបភាព ({epPhotoUrls.length}/20)
                         </span>
                         {r2Configured && (
-                          <label className="flex cursor-pointer items-center gap-1 rounded-lg bg-[#20D5EC] px-3 py-1.5 text-[11px] font-extrabold text-black active:scale-95">
-                            <Upload className="h-3.5 w-3.5" />
+                          <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#20D5EC] px-3.5 py-2 text-xs font-extrabold text-black active:scale-95">
+                            <Upload className="h-4 w-4" />
                             <span>ជ្រើសរូបច្រើនសន្លឹក</span>
                             <input
                               type="file"
@@ -1193,7 +1265,7 @@ export function AdminModal({
                           value={epPhotoUrlInput}
                           onChange={(e) => setEpPhotoUrlInput(e.target.value)}
                           placeholder="ឬដាក់ Link រូបភាព (https://...)"
-                          className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-white outline-none"
+                          className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                         />
                         <button
                           type="button"
@@ -1203,7 +1275,7 @@ export function AdminModal({
                             setEpPhotoUrls((prev) => [...prev, url]);
                             setEpPhotoUrlInput('');
                           }}
-                          className="rounded-lg bg-white/15 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                          className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white"
                         >
                           + Add
                         </button>
@@ -1214,14 +1286,14 @@ export function AdminModal({
                           {epPhotoUrls.map((url, idx) => (
                             <div
                               key={`${url}-${idx}`}
-                              className="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-900 ring-1 ring-white/20"
+                              className="relative h-20 w-15 shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/20"
                             >
                               <img
                                 src={url}
                                 alt={`Slide ${idx + 1}`}
                                 className="h-full w-full object-cover"
                               />
-                              <span className="absolute bottom-0.5 left-0.5 rounded bg-black/75 px-1 text-[9px] font-bold text-white">
+                              <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 text-[10px] font-bold text-white">
                                 {idx + 1}
                               </span>
                               <button
@@ -1231,7 +1303,7 @@ export function AdminModal({
                                     prev.filter((_, i) => i !== idx),
                                   )
                                 }
-                                className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/80 text-[10px] font-bold text-white"
+                                className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-xs font-bold text-white"
                                 aria-label="Remove photo"
                               >
                                 ×
@@ -1244,31 +1316,50 @@ export function AdminModal({
                   )}
                   {uploadPct !== null && (
                     <div className="space-y-1">
-                      <div className="flex justify-between text-[10px] font-semibold text-white/70">
-                        <span>Uploading to Cloudflare R2...</span>
+                      <div className="flex justify-between text-[11px] font-bold text-white/75">
+                        <span>កំពុង Upload ទៅ Cloudflare R2...</span>
                         <span>{uploadPct}%</span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
                         <div
-                          className="h-full bg-[#E52E2E] transition-all"
+                          className="h-full bg-[#FE2C55] transition-all"
                           style={{ width: `${uploadPct}%` }}
                         />
                       </div>
                     </div>
                   )}
+
                   <input
+                    value={epTitleKm}
+                    onChange={(e) => setEpTitleKm(e.target.value)}
+                    placeholder="ចំណងជើង Video (ឧ. ឈុតពិសេសថ្ងៃនេះ...)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/40"
+                  />
+                  <textarea
+                    rows={2}
                     value={epCaption}
                     onChange={(e) => setEpCaption(e.target.value)}
-                    placeholder="Hook caption (optional)"
-                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    placeholder="Caption / សរសេរទាក់ទាញ (ទុកទទេបើមិនចង់ដាក់)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-sm text-white outline-none focus:border-white/40"
                   />
-                  <input
-                    value={epSearchTag}
-                    onChange={(e) => setEpSearchTag(e.target.value)}
-                    placeholder="Search លើ Comment (ទុកទទេបើមិនចង់ដាក់)"
-                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
-                  />
-                  <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-2.5">
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      value={epSearchTag}
+                      onChange={(e) => setEpSearchTag(e.target.value)}
+                      placeholder="Tag Search Comment"
+                      className="col-span-2 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={epNum}
+                      onChange={(e) => setEpNum(Number(e.target.value))}
+                      placeholder="ភាគ #"
+                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-3">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-bold text-white/80">
                         Tab ក្នុងផ្ទាំង រកមើល (Discover Category)
@@ -1383,9 +1474,9 @@ export function AdminModal({
                   <button
                     type="submit"
                     disabled={busy}
-                    className="w-full rounded-full bg-[#E52E2E] py-2 text-xs font-bold text-white disabled:opacity-50"
+                    className="w-full rounded-2xl bg-[#FE2C55] py-3.5 text-sm font-black text-white shadow-lg active:scale-[0.99] disabled:opacity-50"
                   >
-                    + Add Episode {epNum}
+                    🚀 ផុសឥឡូវនេះ (Publish #{epNum})
                   </button>
                 </form>
 
@@ -1460,6 +1551,7 @@ export function AdminModal({
             )}
           </>
         )}
+        </div>
       </div>
     </div>
   );

@@ -129,7 +129,9 @@ export function App() {
   const [detailDramaId, setDetailDramaId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [creatorProfileOpen, setCreatorProfileOpen] = useState(false);
-  const [adminInitialView, setAdminInitialView] = useState<'list' | 'newDrama' | 'profile'>('list');
+  const [adminInitialView, setAdminInitialView] = useState<
+    'post' | 'list' | 'newDrama' | 'profile'
+  >('post');
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(() =>
     readCachedJson<AdminProfile | null>(ADMIN_PROFILE_CACHE_KEY, null),
@@ -527,7 +529,7 @@ export function App() {
               }}
               onAdminAdd={() => {
                 triggerHaptic('light');
-                setAdminInitialView('list');
+                setAdminInitialView('post');
                 setAdminOpen(true);
               }}
               onOpenDrama={(id) => setDetailDramaId(id)}
@@ -598,7 +600,7 @@ export function App() {
               onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
               onRequestFollowAlerts={handleEnableFollowAlerts}
               onOpenAdmin={() => {
-                setAdminInitialView('list');
+                setAdminInitialView('post');
                 setAdminOpen(true);
               }}
               onEditAdminProfile={() => {
@@ -658,7 +660,7 @@ export function App() {
             onClick={() => {
               triggerHaptic('medium');
               if (isAdmin) {
-                setAdminInitialView('list');
+                setAdminInitialView('post');
                 setAdminOpen(true);
               } else {
                 setSearchOpen(true);
