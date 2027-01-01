@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
 import { triggerHaptic } from '../lib/telegram';
+import { markEpisodeWatched } from '../lib/watched';
 import type { Drama, Episode, FeedItem, Lang, User } from '../types';
 import { CommentsDrawer } from './CommentsDrawer';
 import { EpisodeDrawer } from './EpisodeDrawer';
@@ -100,6 +101,7 @@ export function VerticalPlayer({
 
   useEffect(() => {
     if (!currentItem) return;
+    markEpisodeWatched(currentItem.id);
     if (!viewedIdsRef.current.has(currentItem.id)) {
       viewedIdsRef.current.add(currentItem.id);
       recordEpisodeView(currentItem.id).catch(() => {});

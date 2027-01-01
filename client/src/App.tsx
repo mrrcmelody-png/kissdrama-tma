@@ -70,6 +70,7 @@ import {
   requestTelegramWriteAccess,
   triggerHaptic,
 } from './lib/telegram';
+import { markEpisodeWatched } from './lib/watched';
 import type {
   AdminProfile,
   Drama,
@@ -104,12 +105,6 @@ export function App() {
   const [allDramas, setAllDramas] = useState<Drama[]>(() =>
     readCachedJson<Drama[]>(DRAMAS_CACHE_KEY, []),
   );
-  const [dramas, setDramas] = useState<Drama[]>(() =>
-    readCachedJson<Drama[]>(DRAMAS_CACHE_KEY, []),
-  );
-  const [genres, setGenres] = useState<string[]>([]);
-  const [selectedGenre, setSelectedGenre] = useState('All');
-  const [dramasLoading, setDramasLoading] = useState(() => allDramas.length === 0);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -233,12 +228,9 @@ export function App() {
     getDramas()
       .then((res) => {
         setAllDramas(res.dramas);
-        setDramas(res.dramas);
         writeCachedJson(DRAMAS_CACHE_KEY, res.dramas);
-        if (res.genres.length > 0) setGenres(res.genres);
       })
-      .catch(() => {})
-      .finally(() => setDramasLoading(false));
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -269,12 +261,6 @@ export function App() {
       .then((res) => {
         setAllDramas(res.dramas);
         writeCachedJson(DRAMAS_CACHE_KEY, res.dramas);
-        if (res.genres.length > 0) setGenres(res.genres);
-      })
-      .catch(() => {});
-    getDramas({ genre: selectedGenre })
-      .then((res) => {
-        setDramas(res.dramas);
       })
       .catch(() => {});
     getShotsFeed()
@@ -291,7 +277,7 @@ export function App() {
         }
       })
       .catch(() => {});
-  }, [authReady, selectedGenre]);
+  }, [authReady]);
 
   // Load unfiltered catalog once auth settles (for per-user favorite flags)
   useEffect(() => {
@@ -300,28 +286,9 @@ export function App() {
       .then((res) => {
         setAllDramas(res.dramas);
         writeCachedJson(DRAMAS_CACHE_KEY, res.dramas);
-        if (res.genres.length > 0) setGenres(res.genres);
       })
       .catch(() => {});
   }, [authReady]);
-
-  // Filtered dramas for Discover grid
-  useEffect(() => {
-    if (!authReady) return;
-    if (selectedGenre === 'All' && allDramas.length > 0) {
-      setDramas(allDramas);
-      setDramasLoading(false);
-    } else {
-      setDramasLoading(true);
-    }
-    getDramas({ genre: selectedGenre })
-      .then((res) => {
-        setDramas(res.dramas);
-        if (res.genres.length > 0) setGenres(res.genres);
-      })
-      .catch((err) => console.error('Dramas error:', err))
-      .finally(() => setDramasLoading(false));
-  }, [authReady, selectedGenre, allDramas.length]);
 
   const refreshMyList = useCallback(() => {
     if (!authReady) return;
@@ -329,6 +296,9 @@ export function App() {
       .then(([favRes, histRes]) => {
         setFavorites(favRes.dramas);
         setHistory(histRes.history);
+        for (const h of histRes.history) {
+          markEpisodeWatched(h.episode_id);
+        }
       })
       .catch(() => {});
   }, [authReady]);
@@ -386,11 +356,6 @@ export function App() {
           f.drama_id === dramaId
             ? { ...f, is_favorite_drama: res.is_favorite }
             : f,
-        ),
-      );
-      setDramas((prev) =>
-        prev.map((d) =>
-          d.id === dramaId ? { ...d, is_favorite: res.is_favorite } : d,
         ),
       );
       setAllDramas((prev) =>
@@ -487,17 +452,18 @@ export function App() {
         <Suspense fallback={null}>
           {tab === 'discover' && (
             <DiscoverView
-              dramas={dramas}
-              allDramas={allDramas}
-              genres={genres}
-              selectedGenre={selectedGenre}
+              feed={feed}
+              dramas={allDramas}
+              adminProfile={adminProfile}
               lang={lang}
-              loading={dramasLoading}
-              onChangeGenre={setSelectedGenre}
-              onToggleLang={() => setLang((l) => (l === 'km' ? 'en' : 'km'))}
-              onOpenSearch={() => setSearchOpen(true)}
+              loading={feedLoading}
+              onBackHome={() => switchTab('shorts')}
+              onOpenCreatorProfile={() => {
+                triggerHaptic('light');
+                setCreatorProfileOpen(true);
+              }}
               onOpenDrama={(id) => setDetailDramaId(id)}
-              onPlayDrama={(id, ep = 1) => jumpToDramaEpisode(id, ep, 0)}
+              onPlayEpisode={jumpToDramaEpisode}
             />
           )}
 
@@ -606,21 +572,21 @@ export function App() {
       {/* TikTok-style 5-tab Bottom Navigation Bar */}
       <nav
         className={`z-40 grid grid-cols-5 items-center border-t px-1 backdrop-blur-lg safe-bottom transition-colors ${
-          tab === 'profile'
+          tab === 'profile' || tab === 'discover'
             ? 'border-neutral-200 bg-white text-black'
             : 'border-white/10 bg-black/95 text-white'
         }`}
       >
         <NavButton
           active={tab === 'shorts'}
-          lightTheme={tab === 'profile'}
+          lightTheme={tab === 'profile' || tab === 'discover'}
           label={strings.tabHome}
           icon={<Home className={`h-5 w-5 ${tab === 'shorts' ? 'fill-current' : ''}`} />}
           onClick={() => switchTab('shorts')}
         />
         <NavButton
           active={tab === 'discover'}
-          lightTheme={tab === 'profile'}
+          lightTheme={tab === 'profile' || tab === 'discover'}
           label={strings.tabDiscover}
           icon={<Compass className="h-5 w-5" />}
           onClick={() => switchTab('discover')}
@@ -641,7 +607,9 @@ export function App() {
             }}
             aria-label={isAdmin ? strings.adminStudio : strings.searchPlaceholder}
             className={`relative flex h-7 w-11 items-center justify-center rounded-lg shadow-[_-3px_0_0_#25F4EE,3px_0_0_#FE2C55] transition-transform active:scale-90 ${
-              tab === 'profile' ? 'bg-black text-white' : 'bg-white text-black'
+              tab === 'profile' || tab === 'discover'
+                ? 'bg-black text-white'
+                : 'bg-white text-black'
             }`}
           >
             <Plus className="h-5 w-5 stroke-[2.8]" />
@@ -650,14 +618,14 @@ export function App() {
 
         <NavButton
           active={tab === 'mylist'}
-          lightTheme={tab === 'profile'}
+          lightTheme={tab === 'profile' || tab === 'discover'}
           label={strings.tabMyList}
           icon={<Bookmark className={`h-5 w-5 ${tab === 'mylist' ? 'fill-current' : ''}`} />}
           onClick={() => switchTab('mylist')}
         />
         <NavButton
           active={tab === 'profile'}
-          lightTheme={tab === 'profile'}
+          lightTheme={tab === 'profile' || tab === 'discover'}
           label={strings.tabProfile}
           icon={<UserIcon className={`h-5 w-5 ${tab === 'profile' ? 'fill-current' : ''}`} />}
           onClick={() => switchTab('profile')}
