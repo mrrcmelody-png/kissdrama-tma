@@ -106,6 +106,7 @@ export function VideoSlide({
     video.playbackRate = playbackRate;
 
     let removeUnlockListener: (() => void) | null = null;
+    let resetTimer: number | null = null;
 
     if (isActive) {
       setPaused(false);
@@ -138,14 +139,19 @@ export function VideoSlide({
       }
     } else {
       video.pause();
-      if (video.currentTime > 0) {
-        video.currentTime = 0;
-      }
-      setProgress(0);
+      resetTimer = window.setTimeout(() => {
+        if (video.currentTime > 0) {
+          video.currentTime = 0;
+        }
+        setProgress(0);
+      }, 280);
     }
 
     return () => {
       removeUnlockListener?.();
+      if (resetTimer !== null) {
+        window.clearTimeout(resetTimer);
+      }
     };
   }, [isActive, shouldLoad]);
 
@@ -232,7 +238,7 @@ export function VideoSlide({
       <video
         ref={videoRef}
         playsInline
-        preload={shouldLoad ? 'metadata' : 'none'}
+        preload={shouldLoad ? 'auto' : 'none'}
         poster={item.thumbnail_url}
         loop={!autoPlayNext}
         onLoadedMetadata={(e) => {

@@ -60,8 +60,7 @@ export function VerticalPlayer({
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
   const wheelLockRef = useRef<number>(0);
-  const [dragOffsetY, setDragOffsetY] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
+  const trackRef = useRef<HTMLDivElement | null>(null);
 
   const visibleFeed =
     feedMode === 'following'
@@ -108,14 +107,32 @@ export function VerticalPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [goNext, goPrev, drawerOpen, commentsEpisodeId]);
 
+  const applyTrackTransform = useCallback(
+    (offsetPx: number, animate: boolean) => {
+      const el = trackRef.current;
+      if (!el) return;
+      el.style.transition = animate
+        ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
+        : 'none';
+      el.style.transform =
+        offsetPx === 0
+          ? `translate3d(0, -${safeIndex * 100}%, 0)`
+          : `translate3d(0, calc(-${safeIndex * 100}% + ${offsetPx}px), 0)`;
+    },
+    [safeIndex],
+  );
+
+  useEffect(() => {
+    applyTrackTransform(0, true);
+  }, [applyTrackTransform]);
+
   function handleTouchStart(e: React.TouchEvent) {
     if (drawerOpen || commentsEpisodeId !== null) return;
     const target = e.target as HTMLElement | null;
     if (target?.tagName === 'INPUT') return;
     touchStartYRef.current = e.touches[0].clientY;
     touchStartTimeRef.current = Date.now();
-    setIsDragging(true);
-    setDragOffsetY(0);
+    applyTrackTransform(0, false);
   }
 
   function handleTouchMove(e: React.TouchEvent) {
@@ -124,7 +141,7 @@ export function VerticalPlayer({
     // Rubber-band damping at top/bottom bounds
     const atTop = safeIndex === 0 && rawDelta > 0;
     const atBottom = safeIndex >= visibleFeed.length - 1 && rawDelta < 0;
-    setDragOffsetY(atTop || atBottom ? rawDelta * 0.28 : rawDelta);
+    applyTrackTransform(atTop || atBottom ? rawDelta * 0.28 : rawDelta, false);
   }
 
   function handleTouchEnd(e: React.TouchEvent) {
@@ -132,20 +149,25 @@ export function VerticalPlayer({
     const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
     const elapsed = Date.now() - touchStartTimeRef.current;
     touchStartYRef.current = null;
-    setIsDragging(false);
-    setDragOffsetY(0);
 
     const isSwipe =
       Math.abs(deltaY) >= 48 || (Math.abs(deltaY) >= 24 && elapsed < 220);
-    if (!isSwipe) return;
-    if (deltaY > 0) goNext();
-    else goPrev();
+    if (!isSwipe) {
+      applyTrackTransform(0, true);
+      return;
+    }
+    if (deltaY > 0) {
+      if (safeIndex < visibleFeed.length - 1) goNext();
+      else applyTrackTransform(0, true);
+    } else {
+      if (safeIndex > 0) goPrev();
+      else applyTrackTransform(0, true);
+    }
   }
 
   function handleTouchCancel() {
     touchStartYRef.current = null;
-    setIsDragging(false);
-    setDragOffsetY(0);
+    applyTrackTransform(0, true);
   }
 
   function handleWheel(e: React.WheelEvent) {
@@ -269,16 +291,18 @@ export function VerticalPlayer({
         </div>
       ) : (
         <div
-          className={`h-full w-full ${
-            isDragging ? '' : 'transition-transform duration-300 ease-out'
-          }`}
+          ref={trackRef}
+          className="h-full w-full will-change-transform"
           style={{
-            transform: `translateY(calc(-${safeIndex * 100}% + ${dragOffsetY}px))`,
+            transform: `translate3d(0, -${safeIndex * 100}%, 0)`,
           }}
         >
           {visibleFeed.map((item, idx) => {
             const isActive = idx === safeIndex;
             const shouldLoad = Math.abs(idx - safeIndex) <= 1;
+            if (!shouldLoad) {
+              return <div key={item.id} className="h-full w-full shrink-0 bg-black" />;
+            }
             return (
               <div key={item.id} className="h-full w-full shrink-0">
                 <VideoSlide
