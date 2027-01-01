@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -24,6 +24,8 @@ interface VerticalPlayerProps {
   onToggleFavorite: (dramaId: number) => void;
   onOpenDramaDetail: (dramaId: number) => void;
   onJumpToDramaEpisode: (dramaId: number, episodeNumber: number) => void;
+  onOpenSearch: () => void;
+  onOpenDiscover: () => void;
 }
 
 export function VerticalPlayer({
@@ -41,8 +43,11 @@ export function VerticalPlayer({
   onToggleFavorite,
   onOpenDramaDetail,
   onJumpToDramaEpisode,
+  onOpenSearch,
+  onOpenDiscover,
 }: VerticalPlayerProps) {
   const strings = t(lang);
+  const [feedMode, setFeedMode] = useState<'foryou' | 'following'>('foryou');
   const [speedIdx, setSpeedIdx] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -54,21 +59,26 @@ export function VerticalPlayer({
   const touchStartYRef = useRef<number | null>(null);
   const wheelLockRef = useRef<number>(0);
 
-  const currentItem = feed[activeIndex] ?? null;
+  const visibleFeed =
+    feedMode === 'following'
+      ? feed.filter((item) => item.is_favorite_drama)
+      : feed;
+  const safeIndex = Math.min(activeIndex, Math.max(0, visibleFeed.length - 1));
+  const currentItem = visibleFeed[safeIndex] ?? null;
 
   const goNext = useCallback(() => {
-    if (activeIndex < feed.length - 1) {
+    if (safeIndex < visibleFeed.length - 1) {
       triggerHaptic('light');
-      onChangeIndex(activeIndex + 1);
+      onChangeIndex(safeIndex + 1);
     }
-  }, [activeIndex, feed.length, onChangeIndex]);
+  }, [safeIndex, visibleFeed.length, onChangeIndex]);
 
   const goPrev = useCallback(() => {
-    if (activeIndex > 0) {
+    if (safeIndex > 0) {
       triggerHaptic('light');
-      onChangeIndex(activeIndex - 1);
+      onChangeIndex(safeIndex - 1);
     }
-  }, [activeIndex, onChangeIndex]);
+  }, [safeIndex, onChangeIndex]);
 
   useEffect(() => {
     if (!currentItem) return;
@@ -143,16 +153,8 @@ export function VerticalPlayer({
   if (loading && feed.length === 0) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-black">
-        <div className="h-9 w-9 animate-spin rounded-full border-3 border-white/15 border-t-[#E52E2E]" />
+        <div className="h-9 w-9 animate-spin rounded-full border-3 border-white/15 border-t-[#FE2C55]" />
         <p className="text-xs font-medium text-white/60">{strings.loading}</p>
-      </div>
-    );
-  }
-
-  if (!currentItem) {
-    return (
-      <div className="flex h-full w-full items-center justify-center bg-black p-6 text-center text-sm text-white/60">
-        No drama shots available.
       </div>
     );
   }
@@ -164,64 +166,123 @@ export function VerticalPlayer({
       onWheel={handleWheel}
       className="relative h-full w-full overflow-hidden bg-black"
     >
-      {/* Top translucent ReelShort-style watermark header */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3 safe-top">
-        <div className="flex items-center gap-2 rounded-full bg-black/50 px-2.5 py-1 backdrop-blur-md ring-1 ring-white/10">
-          <div className="flex h-5 w-5 items-center justify-center rounded-md bg-gradient-to-br from-[#E52E2E] to-[#fb7185] text-[11px] font-black text-white">
-            K
-          </div>
-          <span className="text-xs font-extrabold tracking-tight text-white">
-            {strings.appName}
-          </span>
+      {/* TikTok-style Top Tab Bar: Discover | Following | For You + Search */}
+      <div className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3 pb-2 safe-top">
+        <div className="w-8" />
+
+        <div className="flex items-center gap-5 text-[15px] font-bold">
+          <button
+            type="button"
+            onClick={onOpenDiscover}
+            className="text-white/65 transition-colors hover:text-white"
+          >
+            {strings.tabDiscover}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFeedMode('following');
+              onChangeIndex(0);
+            }}
+            className={`relative pb-1 transition-colors ${
+              feedMode === 'following' ? 'text-white' : 'text-white/65 hover:text-white'
+            }`}
+          >
+            {strings.topFollowing}
+            {feedMode === 'following' && (
+              <span className="absolute bottom-0 left-1/2 h-[3px] w-7 -translate-x-1/2 rounded-full bg-white" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFeedMode('foryou');
+              onChangeIndex(0);
+            }}
+            className={`relative pb-1 transition-colors ${
+              feedMode === 'foryou' ? 'text-white' : 'text-white/65 hover:text-white'
+            }`}
+          >
+            {strings.topForYou}
+            {feedMode === 'foryou' && (
+              <span className="absolute bottom-0 left-1/2 h-[3px] w-7 -translate-x-1/2 rounded-full bg-white" />
+            )}
+          </button>
         </div>
 
-        <span className="rounded-full bg-black/50 px-2.5 py-1 text-[10px] font-semibold text-white/80 backdrop-blur-md ring-1 ring-white/10">
-          {activeIndex + 1} / {feed.length}
-        </span>
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="flex h-8 w-8 items-center justify-center text-white drop-shadow active:scale-90"
+          aria-label="Search"
+        >
+          <Search className="h-5 w-5" />
+        </button>
       </div>
 
-      <div
-        className="h-full w-full transition-transform duration-300 ease-out"
-        style={{ transform: `translateY(-${activeIndex * 100}%)` }}
-      >
-        {feed.map((item, idx) => {
-          const isActive = idx === activeIndex;
-          const shouldLoad = Math.abs(idx - activeIndex) <= 1;
-          return (
-            <div key={item.id} className="h-full w-full shrink-0">
-              <VideoSlide
-                item={item}
-                lang={lang}
-                isActive={isActive}
-                shouldLoad={shouldLoad}
-                muted={muted}
-                playbackRate={PLAYBACK_SPEEDS[speedIdx]}
-                autoPlayNext={autoPlayNext}
-                initialTimeSec={isActive ? resumeTimeSec : 0}
-                onToggleMute={onToggleMute}
-                onAutoMuteFallback={onAutoMuteFallback}
-                onCycleSpeed={() =>
-                  setSpeedIdx((prev) => (prev + 1) % PLAYBACK_SPEEDS.length)
-                }
-                onLike={onToggleLike}
-                onToggleFavorite={onToggleFavorite}
-                onOpenEpisodes={(dramaId) => handleOpenEpisodes(dramaId)}
-                onOpenDramaDetail={onOpenDramaDetail}
-                onShare={handleShare}
-                onEnded={goNext}
-                onProgress={(ep, sec) => {
-                  saveWatchHistory(ep.drama_id, ep.id, sec).catch(() => {});
-                }}
-              />
-            </div>
-          );
-        })}
-      </div>
+      {!currentItem ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-black px-8 text-center">
+          <p className="text-sm font-medium text-white/70">
+            {feedMode === 'following'
+              ? strings.emptyFollowing
+              : 'No drama shots available.'}
+          </p>
+          {feedMode === 'following' && (
+            <button
+              type="button"
+              onClick={() => setFeedMode('foryou')}
+              className="rounded-full bg-white px-5 py-2 text-xs font-extrabold text-black"
+            >
+              {strings.topForYou}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div
+          className="h-full w-full transition-transform duration-300 ease-out"
+          style={{ transform: `translateY(-${safeIndex * 100}%)` }}
+        >
+          {visibleFeed.map((item, idx) => {
+            const isActive = idx === safeIndex;
+            const shouldLoad = Math.abs(idx - safeIndex) <= 1;
+            return (
+              <div key={item.id} className="h-full w-full shrink-0">
+                <VideoSlide
+                  item={item}
+                  lang={lang}
+                  isActive={isActive}
+                  shouldLoad={shouldLoad}
+                  muted={muted}
+                  playbackRate={PLAYBACK_SPEEDS[speedIdx]}
+                  autoPlayNext={autoPlayNext}
+                  initialTimeSec={isActive ? resumeTimeSec : 0}
+                  onToggleMute={onToggleMute}
+                  onAutoMuteFallback={onAutoMuteFallback}
+                  onCycleSpeed={() =>
+                    setSpeedIdx((prev) => (prev + 1) % PLAYBACK_SPEEDS.length)
+                  }
+                  onLike={onToggleLike}
+                  onToggleFavorite={onToggleFavorite}
+                  onOpenEpisodes={(dramaId) => handleOpenEpisodes(dramaId)}
+                  onOpenDramaDetail={onOpenDramaDetail}
+                  onShare={handleShare}
+                  onEnded={goNext}
+                  onProgress={(ep, sec) => {
+                    saveWatchHistory(ep.drama_id, ep.id, sec).catch(() => {});
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div className="pointer-events-auto absolute top-1/2 right-3 z-30 hidden -translate-y-1/2 flex-col gap-2 sm:flex">
         <button
           type="button"
-          disabled={activeIndex === 0}
+          disabled={safeIndex === 0}
           onClick={goPrev}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/15 backdrop-blur-md disabled:opacity-30 hover:bg-black/80"
           aria-label="Previous shot"
@@ -230,7 +291,7 @@ export function VerticalPlayer({
         </button>
         <button
           type="button"
-          disabled={activeIndex >= feed.length - 1}
+          disabled={safeIndex >= visibleFeed.length - 1}
           onClick={goNext}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/15 backdrop-blur-md disabled:opacity-30 hover:bg-black/80"
           aria-label="Next shot"
@@ -245,19 +306,21 @@ export function VerticalPlayer({
         </div>
       )}
 
-      <EpisodeDrawer
-        open={drawerOpen}
-        lang={lang}
-        drama={drawerDrama}
-        episodes={drawerEpisodes}
-        currentEpisodeNumber={currentItem.episode_number}
-        loading={drawerLoading}
-        onSelectEpisode={(ep) => {
-          setDrawerOpen(false);
-          onJumpToDramaEpisode(ep.drama_id, ep.episode_number);
-        }}
-        onClose={() => setDrawerOpen(false)}
-      />
+      {currentItem && (
+        <EpisodeDrawer
+          open={drawerOpen}
+          lang={lang}
+          drama={drawerDrama}
+          episodes={drawerEpisodes}
+          currentEpisodeNumber={currentItem.episode_number}
+          loading={drawerLoading}
+          onSelectEpisode={(ep) => {
+            setDrawerOpen(false);
+            onJumpToDramaEpisode(ep.drama_id, ep.episode_number);
+          }}
+          onClose={() => setDrawerOpen(false)}
+        />
+      )}
     </div>
   );
 }

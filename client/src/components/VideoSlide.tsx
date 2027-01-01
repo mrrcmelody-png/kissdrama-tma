@@ -1,12 +1,13 @@
 import Hls from 'hls.js';
 import {
   Bookmark,
-  ChevronRight,
+  Check,
+  Forward,
   Heart,
   Layers,
   Pause,
   Play,
-  Share2,
+  Plus,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -224,13 +225,7 @@ export function VideoSlide({
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black select-none">
-      <img
-        src={item.drama_poster_url}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
-      />
-
+      {/* Pure black TikTok-style video stage */}
       <video
         ref={videoRef}
         playsInline
@@ -271,7 +266,7 @@ export function VideoSlide({
           }
         }}
         onError={() => setVideoError(true)}
-        className="relative z-10 h-full w-full object-contain sm:object-cover"
+        className="relative z-10 h-full w-full object-contain"
       />
 
       <div
@@ -279,16 +274,16 @@ export function VideoSlide({
         className="absolute inset-0 z-20 cursor-pointer"
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-28 bg-gradient-to-b from-black/75 via-black/30 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-64 bg-gradient-to-t from-black via-black/55 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-black/70 via-black/25 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-56 bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
 
       {(paused || centerFlash) && !videoError && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md ring-1 ring-white/20">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/45 text-white/95 backdrop-blur-xs">
             {centerFlash === 'play' ? (
-              <Play className="ml-1 h-8 w-8 fill-white" />
+              <Play className="ml-1 h-9 w-9 fill-white" />
             ) : (
-              <Pause className="h-8 w-8 fill-white" />
+              <Pause className="h-9 w-9 fill-white" />
             )}
           </div>
         </div>
@@ -296,7 +291,7 @@ export function VideoSlide({
 
       {buffering && isActive && !paused && !videoError && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-          <div className="h-10 w-10 animate-spin rounded-full border-3 border-white/20 border-t-[#E52E2E]" />
+          <div className="h-9 w-9 animate-spin rounded-full border-3 border-white/20 border-t-[#FE2C55]" />
         </div>
       )}
 
@@ -324,143 +319,163 @@ export function VideoSlide({
           style={{ left: h.x, top: h.y }}
           className="animate-heart-pop pointer-events-none absolute z-40"
         >
-          <Heart className="h-20 w-20 fill-[#E52E2E] text-[#E52E2E] drop-shadow-[0_0_20px_rgba(229,46,46,0.85)]" />
+          <Heart className="h-20 w-20 fill-[#FE2C55] text-[#FE2C55] drop-shadow-[0_0_20px_rgba(254,44,85,0.85)]" />
         </div>
       ))}
 
-      {/* Right vertical action rail */}
+      {/* TikTok-style Right Vertical Action Rail */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute right-3 bottom-24 z-30 flex flex-col items-center gap-4"
+        className="absolute right-2.5 bottom-4 z-30 flex flex-col items-center gap-4"
       >
-        <button
-          type="button"
-          onClick={() => onOpenDramaDetail(item.drama_id)}
-          className="relative mb-1 h-11 w-11 overflow-hidden rounded-full ring-2 ring-[#E52E2E] shadow-lg active:scale-95"
-          title={dramaTitle}
-        >
-          <img
-            src={item.drama_poster_url}
-            alt={dramaTitle}
-            className="h-full w-full object-cover"
-          />
-        </button>
+        {/* Drama Avatar + Follow (+) Badge */}
+        <div className="relative mb-1">
+          <button
+            type="button"
+            onClick={() => onOpenDramaDetail(item.drama_id)}
+            className="block h-12 w-12 overflow-hidden rounded-full ring-2 ring-white shadow-lg active:scale-95"
+            title={dramaTitle}
+          >
+            <img
+              src={item.drama_poster_url}
+              alt={dramaTitle}
+              className="h-full w-full object-cover"
+            />
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(item.drama_id)}
+            className={`absolute -bottom-1.5 left-1/2 flex h-5 w-5 -translate-x-1/2 items-center justify-center rounded-full text-white shadow transition-colors ${
+              item.is_favorite_drama ? 'bg-emerald-500' : 'bg-[#FE2C55]'
+            }`}
+            aria-label={strings.save}
+          >
+            {item.is_favorite_drama ? (
+              <Check className="h-3 w-3 stroke-[3]" />
+            ) : (
+              <Plus className="h-3.5 w-3.5 stroke-[3]" />
+            )}
+          </button>
+        </div>
 
+        {/* Heart Like */}
         <button
           type="button"
           onClick={() => onLike(item)}
-          className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
+          className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 backdrop-blur-md ring-1 ring-white/15">
-            <Heart
-              className={`h-6 w-6 transition-colors ${
-                item.is_liked ? 'fill-[#E52E2E] text-[#E52E2E]' : 'text-white'
-              }`}
-            />
-          </div>
-          <span className="text-[11px] font-semibold text-white/90">
+          <Heart
+            className={`h-8 w-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
+              item.is_liked
+                ? 'fill-[#FE2C55] text-[#FE2C55]'
+                : 'fill-white/95 text-white'
+            }`}
+          />
+          <span className="text-[11px] font-bold text-white drop-shadow">
             {formatCount(item.likes_count)}
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onToggleFavorite(item.drama_id)}
-          className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
-        >
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 backdrop-blur-md ring-1 ring-white/15">
-            <Bookmark
-              className={`h-6 w-6 transition-colors ${
-                item.is_favorite_drama
-                  ? 'fill-[#FFB629] text-[#FFB629]'
-                  : 'text-white'
-              }`}
-            />
-          </div>
-          <span className="text-[11px] font-semibold text-white/90">
-            {item.is_favorite_drama ? strings.saved : strings.save}
-          </span>
-        </button>
-
+        {/* Episodes Drawer */}
         <button
           type="button"
           onClick={() => onOpenEpisodes(item.drama_id, item.episode_number)}
-          className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
+          className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 backdrop-blur-md ring-1 ring-white/15">
-            <Layers className="h-5 w-5 text-white" />
-          </div>
-          <span className="text-[11px] font-semibold text-white/90">
+          <Layers className="h-8 w-8 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]" />
+          <span className="text-[11px] font-bold text-white drop-shadow">
             {item.episode_number}/{item.drama_total_episodes}
           </span>
         </button>
 
+        {/* Bookmark / Save */}
+        <button
+          type="button"
+          onClick={() => onToggleFavorite(item.drama_id)}
+          className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
+        >
+          <Bookmark
+            className={`h-8 w-8 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
+              item.is_favorite_drama
+                ? 'fill-[#FACE15] text-[#FACE15]'
+                : 'fill-white/95 text-white'
+            }`}
+          />
+          <span className="text-[11px] font-bold text-white drop-shadow">
+            {item.is_favorite_drama ? strings.saved : strings.save}
+          </span>
+        </button>
+
+        {/* Share */}
         <button
           type="button"
           onClick={() => onShare(item)}
-          className="flex flex-col items-center gap-1 active:scale-90 transition-transform"
+          className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-black/50 backdrop-blur-md ring-1 ring-white/15">
-            <Share2 className="h-5 w-5 text-white" />
-          </div>
-          <span className="text-[11px] font-semibold text-white/90">
+          <Forward className="h-8 w-8 fill-white/95 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]" />
+          <span className="text-[11px] font-bold text-white drop-shadow">
             {strings.share}
           </span>
         </button>
+
+        {/* Spinning Poster Disc */}
+        <button
+          type="button"
+          onClick={() => onOpenDramaDetail(item.drama_id)}
+          className={`mt-1 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-tr from-zinc-900 via-zinc-700 to-zinc-900 p-2 ring-2 ring-zinc-600/80 ${
+            isActive && !paused ? 'animate-spin-slow' : ''
+          }`}
+          aria-label={dramaTitle}
+        >
+          <img
+            src={item.drama_poster_url}
+            alt=""
+            className="h-full w-full rounded-full object-cover"
+          />
+        </button>
       </div>
 
-      {/* Bottom metadata & ReelShort red progress scrubber */}
+      {/* Bottom-left TikTok Caption & Thin Scrubber */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute inset-x-0 bottom-0 z-30 px-4 pb-2.5"
+        className="absolute inset-x-0 bottom-0 z-30 px-3.5 pb-1.5"
       >
-        <div className="mr-14 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded-full bg-[#E52E2E] px-2.5 py-0.5 text-[10px] font-bold text-white">
-              {item.drama_genre}
-            </span>
-            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
-              {strings.epShort} {item.episode_number} / {item.drama_total_episodes}
-            </span>
-            <span className="rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white/80 ring-1 ring-white/15">
-              {item.stream_type === 'hls' ? strings.hlsBadge : strings.mp4Badge}
-            </span>
+        <div className="mr-16 space-y-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenDramaDetail(item.drama_id)}
+              className="line-clamp-1 text-left text-[15px] font-extrabold text-white drop-shadow"
+            >
+              {dramaTitle}
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenDramaDetail(item.drama_id)}
-            className="group flex items-center gap-1 text-left"
-          >
-            <h2 className="line-clamp-1 text-base font-black text-white">
-              {dramaTitle}
-            </h2>
-            <ChevronRight className="h-4 w-4 shrink-0 text-[#E52E2E]" />
-          </button>
-
-          <p className="line-clamp-2 text-xs leading-relaxed text-white/85">
-            <span className="font-bold text-white">{epTitle}: </span>
-            {caption}
+          <p className="line-clamp-2 text-[13px] leading-snug text-white/90 drop-shadow">
+            <span className="font-semibold text-white">
+              {strings.epShort} {item.episode_number} | {epTitle}
+            </span>{' '}
+            {caption}{' '}
+            <span className="font-semibold text-white/80">#{item.drama_genre}</span>
           </p>
 
-          <div className="flex items-center gap-2 pt-0.5">
+          <div className="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-white/80">
             <button
               type="button"
               onClick={() => onOpenEpisodes(item.drama_id, item.episode_number)}
-              className="flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-white backdrop-blur-md hover:bg-white/25"
+              className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs"
             >
-              <Layers className="h-3.5 w-3.5 text-[#E52E2E]" />
-              {strings.allEpisodes}
+              {strings.allEpisodes} ({item.drama_total_episodes})
             </button>
 
             <button
               type="button"
               onClick={onToggleMute}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md"
+              className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-white"
               aria-label="Toggle Mute"
             >
               {muted ? (
-                <VolumeX className="h-3.5 w-3.5 text-[#E52E2E]" />
+                <VolumeX className="h-3.5 w-3.5 text-[#FE2C55]" />
               ) : (
                 <Volume2 className="h-3.5 w-3.5 text-white" />
               )}
@@ -469,12 +484,12 @@ export function VideoSlide({
             <button
               type="button"
               onClick={onCycleSpeed}
-              className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-md"
+              className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white"
             >
               {playbackRate}x
             </button>
 
-            <span className="ml-auto text-[10px] font-semibold tabular-nums text-white/75">
+            <span className="text-[10px] tabular-nums text-white/65">
               {formatTime(progress)} / {formatTime(duration)}
             </span>
           </div>
@@ -488,7 +503,7 @@ export function VideoSlide({
           value={Math.min(progress, duration || 60)}
           onChange={handleScrub}
           aria-label="Seek video"
-          className="mt-2 h-1 w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-[#E52E2E]"
+          className="mt-2 h-[3px] w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-white"
         />
       </div>
     </div>

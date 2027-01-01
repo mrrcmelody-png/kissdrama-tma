@@ -1,4 +1,4 @@
-import { Bookmark, Film, Home, User as UserIcon } from 'lucide-react';
+import { Bookmark, Compass, Home, Plus, User as UserIcon } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { AdminModal } from './components/AdminModal';
 import { DiscoverView } from './components/DiscoverView';
@@ -33,11 +33,8 @@ export function App() {
     return saved === 'en' || saved === 'km' ? saved : 'km';
   });
 
-  // Start on Home/Discover like ReelShort; deep links jump straight to Shorts
-  const [tab, setTab] = useState<TabKey>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('drama') ? 'shorts' : 'discover';
-  });
+  // Start directly on the TikTok-style For You feed
+  const [tab, setTab] = useState<TabKey>('shorts');
 
   const [user, setUser] = useState<User | null>(null);
   const [authMode, setAuthMode] = useState<'telegram' | 'dev'>('dev');
@@ -320,6 +317,8 @@ export function App() {
             onJumpToDramaEpisode={(dramaId, epNum) =>
               jumpToDramaEpisode(dramaId, epNum, 0)
             }
+            onOpenSearch={() => setSearchOpen(true)}
+            onOpenDiscover={() => switchTab('discover')}
           />
         )}
 
@@ -349,30 +348,46 @@ export function App() {
         )}
       </main>
 
-      {/* Bottom Navigation Bar */}
-      <nav className="z-40 grid grid-cols-4 border-t border-white/10 bg-black/95 backdrop-blur-lg safe-bottom">
-        <NavButton
-          active={tab === 'discover'}
-          label={strings.tabHome}
-          icon={<Home className="h-5 w-5" />}
-          onClick={() => switchTab('discover')}
-        />
+      {/* TikTok-style 5-tab Bottom Navigation Bar */}
+      <nav className="z-40 grid grid-cols-5 items-center border-t border-white/10 bg-black/95 px-1 backdrop-blur-lg safe-bottom">
         <NavButton
           active={tab === 'shorts'}
-          label={strings.tabShorts}
-          icon={<Film className="h-5 w-5" />}
+          label={strings.tabHome}
+          icon={<Home className={`h-5 w-5 ${tab === 'shorts' ? 'fill-white' : ''}`} />}
           onClick={() => switchTab('shorts')}
         />
         <NavButton
+          active={tab === 'discover'}
+          label={strings.tabDiscover}
+          icon={<Compass className="h-5 w-5" />}
+          onClick={() => switchTab('discover')}
+        />
+
+        {/* Center TikTok (+) Post / Admin Button */}
+        <div className="flex items-center justify-center py-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('medium');
+              setAdminOpen(true);
+            }}
+            aria-label={strings.adminStudio}
+            className="relative flex h-7 w-11 items-center justify-center rounded-lg bg-white text-black shadow-[_-3px_0_0_#25F4EE,3px_0_0_#FE2C55] transition-transform active:scale-90"
+          >
+            <Plus className="h-5 w-5 stroke-[2.8]" />
+          </button>
+        </div>
+
+        <NavButton
           active={tab === 'mylist'}
           label={strings.tabMyList}
-          icon={<Bookmark className="h-5 w-5" />}
+          icon={<Bookmark className={`h-5 w-5 ${tab === 'mylist' ? 'fill-white' : ''}`} />}
           onClick={() => switchTab('mylist')}
         />
         <NavButton
           active={tab === 'profile'}
           label={strings.tabProfile}
-          icon={<UserIcon className="h-5 w-5" />}
+          icon={<UserIcon className={`h-5 w-5 ${tab === 'profile' ? 'fill-white' : ''}`} />}
           onClick={() => switchTab('profile')}
         />
       </nav>
@@ -429,7 +444,7 @@ function NavButton({
       type="button"
       onClick={onClick}
       className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
-        active ? 'text-[#E52E2E]' : 'text-white/55 hover:text-white'
+        active ? 'text-white' : 'text-white/55 hover:text-white'
       }`}
     >
       {icon}

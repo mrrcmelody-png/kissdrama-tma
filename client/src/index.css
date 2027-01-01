@@ -103,3 +103,16 @@
 .eq-bar-3 {
   animation: eqPulse 0.65s ease-in-out 0.3s infinite;
 }
+
+@keyframes spinSlow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-slow {
+  animation: spinSlow 6s linear infinite;
+}
