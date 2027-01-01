@@ -348,7 +348,10 @@ export function App() {
                 ),
               )
             }
-            onOpenSearch={() => setSearchOpen(true)}
+            onOpenSearch={(q) => {
+              if (typeof q === 'string') setSearchQuery(q);
+              setSearchOpen(true);
+            }}
             onOpenDiscover={() => switchTab('discover')}
           />
         )}

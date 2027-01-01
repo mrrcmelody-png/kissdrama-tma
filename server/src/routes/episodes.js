@@ -1,5 +1,9 @@
 import express from 'express';
 import { syncCatalogToR2 } from '../storage/catalogSync.js';
+import {
+  createR2PresignedPutUrl,
+  sanitizeUploadParams,
+} from '../storage/r2.js';
 
 export function createEpisodesRouter(
   db,
@@ -266,7 +270,36 @@ export function createEpisodesRouter(
   });
 
   /**
-   * GET /api/episodes/:id/comments
+   * POST /api/episodes/:id/comment-upload-url
+   * Returns a presigned R2 PUT URL for user comment image/voice attachments.
+   */
+  router.post('/:id/comment-upload-url', requireAuth, (req, res) => {
+    if (!config?.r2?.enabled) {
+      return res.status(503).json({
+        error: 'Cloudflare R2 storage is required for comment media uploads.',
+      });
+    }
+    const sanitized = sanitizeUploadParams({
+      filename: req.body?.filename,
+      contentType: req.body?.contentType,
+      folder: 'comments',
+    });
+    if (!sanitized.ok) {
+      return res.status(400).json({ error: sanitized.error });
+    }
+    const signed = createR2PresignedPutUrl({
+      accountId: config.r2.accountId,
+      accessKeyId: config.r2.accessKeyId,
+      secretAccessKey: config.r2.secretAccessKey,
+      bucket: config.r2.bucket,
+      publicUrl: config.r2.publicUrl,
+      key: sanitized.key,
+    });
+    return res.json({ ...signed, contentType: sanitized.contentType });
+  });
+
+  /**
+   * GET /api/episodes/:id/comments?sort=top|newest
    * Returns top-level comments with nested replies for an episode.
    */
   router.get('/:id/comments', (req, res) => {
@@ -275,13 +308,16 @@ export function createEpisodesRouter(
       return res.status(400).json({ error: 'Invalid episode id' });
     }
 
+    const orderBy =
+      req.query.sort === 'newest' ? 'id DESC' : 'likes_count DESC, id DESC';
+
     const rows = db
       .prepare(`
         SELECT id, episode_id, user_id, author_name, author_username, author_photo_url,
-               parent_id, body, likes_count, created_at
+               parent_id, body, media_url, media_type, audio_duration_sec, likes_count, created_at
         FROM episode_comments
         WHERE episode_id = ?
-        ORDER BY likes_count DESC, id DESC
+        ORDER BY ${orderBy}
         LIMIT 200
       `)
       .all(episodeId);
@@ -312,6 +348,9 @@ export function createEpisodesRouter(
         author_photo_url: row.author_photo_url,
         parent_id: row.parent_id,
         body: row.body,
+        media_url: row.media_url,
+        media_type: row.media_type,
+        audio_duration_sec: row.audio_duration_sec,
         likes_count: row.likes_count,
         created_at: row.created_at,
         is_liked: likedSet.has(row.id),
@@ -336,12 +375,16 @@ export function createEpisodesRouter(
       c.replies.sort((a, b) => a.id - b.id);
     }
 
-    res.json({ comments: topLevel, totalCount: rows.length });
+    res.json({
+      comments: topLevel,
+      totalCount: rows.length,
+      r2Enabled: Boolean(config?.r2?.enabled),
+    });
   });
 
   /**
    * POST /api/episodes/:id/comments
-   * Body: { body, parent_id? }
+   * Body: { body?, parent_id?, media_url?, media_type?, audio_duration_sec? }
    */
   router.post('/:id/comments', requireAuth, (req, res) => {
     const episodeId = Number(req.params.id);
@@ -355,10 +398,25 @@ export function createEpisodesRouter(
     }
 
     const body = String(req.body?.body || '').trim();
-    if (!body || body.length > 500) {
+    const mediaUrl = req.body?.media_url ? String(req.body.media_url).trim() : null;
+    const mediaType =
+      req.body?.media_type === 'image' || req.body?.media_type === 'voice'
+        ? req.body.media_type
+        : null;
+    const audioDurationSec = req.body?.audio_duration_sec
+      ? Math.max(1, Math.min(120, Math.round(Number(req.body.audio_duration_sec))))
+      : null;
+
+    if (mediaUrl && !mediaUrl.startsWith('https://') && !mediaUrl.startsWith('http://')) {
+      return res.status(400).json({ error: 'Invalid media_url' });
+    }
+    if (mediaUrl && !mediaType) {
+      return res.status(400).json({ error: 'media_type must be image or voice' });
+    }
+    if ((!body && !mediaUrl) || body.length > 500) {
       return res
         .status(400)
-        .json({ error: 'Comment must be between 1 and 500 characters' });
+        .json({ error: 'Comment text (1-500 chars) or media attachment required' });
     }
 
     let parentId = req.body?.parent_id ? Number(req.body.parent_id) : null;
@@ -389,8 +447,9 @@ export function createEpisodesRouter(
       const info = db
         .prepare(`
           INSERT INTO episode_comments (
-            episode_id, user_id, author_name, author_username, author_photo_url, parent_id, body
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            episode_id, user_id, author_name, author_username, author_photo_url,
+            parent_id, body, media_url, media_type, audio_duration_sec
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           episodeId,
@@ -400,6 +459,9 @@ export function createEpisodesRouter(
           req.user.photo_url || null,
           parentId,
           body,
+          mediaUrl,
+          mediaType,
+          audioDurationSec,
         );
       insertedId = Number(info.lastInsertRowid);
 
@@ -431,6 +493,9 @@ export function createEpisodesRouter(
         author_photo_url: row.author_photo_url,
         parent_id: row.parent_id,
         body: row.body,
+        media_url: row.media_url,
+        media_type: row.media_type,
+        audio_duration_sec: row.audio_duration_sec,
         likes_count: row.likes_count,
         created_at: row.created_at,
         is_liked: false,

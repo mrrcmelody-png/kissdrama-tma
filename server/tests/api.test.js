@@ -401,6 +401,40 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   );
   assert.equal((await delCommentRes.json()).totalCount, 0);
 
+  // 12b. Voice & Image comment upload URL + voice comment creation
+  const commentUploadRes = await fetch(
+    `${baseUrl}/api/episodes/${firstEpisodeId}/comment-upload-url`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        filename: 'voice.webm',
+        contentType: 'audio/webm;codecs=opus',
+      }),
+    },
+  );
+  assert.equal(commentUploadRes.status, 200);
+  const commentUploadJson = await commentUploadRes.json();
+  assert.ok(commentUploadJson.publicUrl.startsWith('https://cdn.example.com/comments/'));
+
+  const voiceCommentRes = await fetch(
+    `${baseUrl}/api/episodes/${firstEpisodeId}/comments`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        body: '',
+        media_url: commentUploadJson.publicUrl,
+        media_type: 'voice',
+        audio_duration_sec: 4,
+      }),
+    },
+  );
+  assert.equal(voiceCommentRes.status, 201);
+  const voicePayload = await voiceCommentRes.json();
+  assert.equal(voicePayload.comment.media_type, 'voice');
+  assert.equal(voicePayload.comment.audio_duration_sec, 4);
+
   // 13. Notification write-access permission & Admin notifiableUsers count
   const permRes = await fetch(`${baseUrl}/api/auth/notify-permission`, {
     method: 'POST',

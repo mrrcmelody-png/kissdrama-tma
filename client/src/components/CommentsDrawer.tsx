@@ -1,23 +1,43 @@
-import { ChevronDown, Heart, Send, Trash2, X } from 'lucide-react';
+import {
+  AtSign,
+  ChevronDown,
+  Heart,
+  Image as ImageIcon,
+  ListFilter,
+  Mic,
+  Pause,
+  Play,
+  Search,
+  Send,
+  Smile,
+  Square,
+  ThumbsDown,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   deleteEpisodeComment,
   getEpisodeComments,
   postEpisodeComment,
   toggleCommentLike,
+  uploadCommentMediaToR2,
 } from '../lib/api';
 import { formatCount, t } from '../lib/i18n';
 import { triggerHaptic } from '../lib/telegram';
 import type { EpisodeComment, Lang, User } from '../types';
 
-const QUICK_EMOJIS = ['❤️', '😂', '🔥', '😭', '😍', '👏'];
+const QUICK_EMOJIS = ['❤️', '😂', '🔥', '😭', '😍', '🥰', '👏'];
+const WAVE_BARS = [8, 14, 10, 18, 12, 16, 9, 13, 7];
 
 interface CommentsDrawerProps {
   open: boolean;
   episodeId: number | null;
+  searchLabel: string;
   lang: Lang;
   currentUser: User | null;
   onClose: () => void;
+  onSearchTopic: (query: string) => void;
   onCountChange: (episodeId: number, totalCount: number) => void;
 }
 
@@ -33,18 +53,32 @@ function formatRelativeDate(isoStr: string): string {
   return d.toISOString().slice(0, 10);
 }
 
+function formatVoiceDuration(sec?: number | null): string {
+  const s = Math.max(1, sec || 1);
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem.toString().padStart(2, '0')}`;
+}
+
 export function CommentsDrawer({
   open,
   episodeId,
+  searchLabel,
   lang,
   currentUser,
   onClose,
+  onSearchTopic,
   onCountChange,
 }: CommentsDrawerProps) {
   const strings = t(lang);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordStartRef = useRef<number>(0);
 
   const [loading, setLoading] = useState(false);
+  const [sortMode, setSortMode] = useState<'top' | 'newest'>('top');
+  const [r2Enabled, setR2Enabled] = useState(false);
   const [comments, setComments] = useState<EpisodeComment[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [draft, setDraft] = useState('');
@@ -52,8 +86,19 @@ export function CommentsDrawer({
   const [expandedReplies, setExpandedReplies] = useState<Record<number, boolean>>(
     {},
   );
+  const [showEmojis, setShowEmojis] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(() => {
+      setRecordSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [recording]);
 
   useEffect(() => {
     if (!open || !episodeId) return;
@@ -61,11 +106,13 @@ export function CommentsDrawer({
     setLoading(true);
     setErrorMsg(null);
     setReplyTarget(null);
-    getEpisodeComments(episodeId)
+    setShowEmojis(false);
+    getEpisodeComments(episodeId, sortMode)
       .then((res) => {
         if (cancelled) return;
         setComments(res.comments);
         setTotalCount(res.totalCount);
+        setR2Enabled(Boolean(res.r2Enabled));
         onCountChange(episodeId, res.totalCount);
       })
       .catch(() => {
@@ -77,11 +124,31 @@ export function CommentsDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, episodeId]);
+  }, [open, episodeId, sortMode]);
 
   if (!open || !episodeId) return null;
 
-  async function handleSubmit(e: React.FormEvent) {
+  function insertCommentIntoList(newComment: EpisodeComment, nextTotal: number) {
+    if (!episodeId) return;
+    setTotalCount(nextTotal);
+    onCountChange(episodeId, nextTotal);
+    if (newComment.parent_id) {
+      const parentId = newComment.parent_id;
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === parentId
+            ? { ...c, replies: [...c.replies, newComment] }
+            : c,
+        ),
+      );
+      setExpandedReplies((prev) => ({ ...prev, [parentId]: true }));
+    } else {
+      setComments((prev) => [newComment, ...prev]);
+    }
+    setReplyTarget(null);
+  }
+
+  async function handleSubmitText(e: React.FormEvent) {
     e.preventDefault();
     if (!episodeId) return;
     const text = draft.trim();
@@ -90,30 +157,14 @@ export function CommentsDrawer({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await postEpisodeComment(
-        episodeId,
-        text,
-        replyTarget ? replyTarget.id : null,
-      );
+      const res = await postEpisodeComment(episodeId, {
+        body: text,
+        parentId: replyTarget ? replyTarget.id : null,
+      });
       triggerHaptic('light');
       setDraft('');
-      setTotalCount(res.totalCount);
-      onCountChange(episodeId, res.totalCount);
-
-      if (res.comment.parent_id) {
-        const parentId = res.comment.parent_id;
-        setComments((prev) =>
-          prev.map((c) =>
-            c.id === parentId
-              ? { ...c, replies: [...c.replies, res.comment] }
-              : c,
-          ),
-        );
-        setExpandedReplies((prev) => ({ ...prev, [parentId]: true }));
-      } else {
-        setComments((prev) => [res.comment, ...prev]);
-      }
-      setReplyTarget(null);
+      setShowEmojis(false);
+      insertCommentIntoList(res.comment, res.totalCount);
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       setErrorMsg(
@@ -121,6 +172,109 @@ export function CommentsDrawer({
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleImagePicked(file: File | undefined) {
+    if (!file || !episodeId) return;
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const publicUrl = await uploadCommentMediaToR2(
+        episodeId,
+        file,
+        file.name,
+        file.type || 'image/webp',
+      );
+      const res = await postEpisodeComment(episodeId, {
+        body: draft.trim(),
+        parentId: replyTarget ? replyTarget.id : null,
+        mediaUrl: publicUrl,
+        mediaType: 'image',
+      });
+      triggerHaptic('success');
+      setDraft('');
+      insertCommentIntoList(res.comment, res.totalCount);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function toggleVoiceRecording() {
+    if (!episodeId) return;
+    if (recording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setErrorMsg('Voice recording is not supported on this device');
+      return;
+    }
+
+    setErrorMsg(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+          ? 'audio/mp4'
+          : '';
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+
+      audioChunksRef.current = [];
+      recordStartRef.current = Date.now();
+      setRecordSec(0);
+      setRecording(true);
+
+      recorder.ondataavailable = (evt) => {
+        if (evt.data.size > 0) audioChunksRef.current.push(evt.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const duration = Math.max(
+          1,
+          Math.round((Date.now() - recordStartRef.current) / 1000),
+        );
+        const finalType = recorder.mimeType || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: finalType });
+        if (blob.size < 200) return;
+
+        setSubmitting(true);
+        try {
+          const ext = finalType.includes('mp4') ? 'm4a' : 'webm';
+          const publicUrl = await uploadCommentMediaToR2(
+            episodeId,
+            blob,
+            `voice.${ext}`,
+            finalType,
+          );
+          const res = await postEpisodeComment(episodeId, {
+            body: '',
+            parentId: replyTarget ? replyTarget.id : null,
+            mediaUrl: publicUrl,
+            mediaType: 'voice',
+            audioDurationSec: duration,
+          });
+          triggerHaptic('success');
+          insertCommentIntoList(res.comment, res.totalCount);
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : 'Voice upload failed');
+        } finally {
+          setSubmitting(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+    } catch {
+      setRecording(false);
+      setErrorMsg('Microphone permission denied');
     }
   }
 
@@ -168,25 +322,51 @@ export function CommentsDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/20"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[74dvh] w-full max-w-md flex-col rounded-t-3xl bg-white text-zinc-900 shadow-2xl"
+        className="flex h-[68dvh] w-full max-w-md flex-col rounded-t-2xl bg-white text-zinc-900 shadow-2xl"
       >
-        {/* Header: "{totalCount} comments" + X */}
-        <div className="relative flex items-center justify-center border-b border-zinc-100 px-4 py-3.5">
-          <span className="text-sm font-bold text-zinc-900">
-            {totalCount} {strings.commentsTitle}
-          </span>
+        {/* Top Search Bar + X button (matching TikTok screenshot) */}
+        <div className="flex items-center justify-between px-4 pt-3 pb-1">
+          <button
+            type="button"
+            onClick={() => onSearchTopic(searchLabel)}
+            className="flex min-w-0 items-center gap-1 text-left text-[13px]"
+          >
+            <span className="shrink-0 text-zinc-500">Search:</span>
+            <span className="truncate font-semibold text-[#1d4ed8]">
+              {searchLabel}
+            </span>
+            <Search className="h-3.5 w-3.5 shrink-0 text-[#1d4ed8]" />
+          </button>
+
           <button
             type="button"
             onClick={onClose}
-            className="absolute right-3.5 flex h-7 w-7 items-center justify-center rounded-full bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-zinc-700 hover:bg-zinc-200"
             aria-label={strings.close}
           >
             <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Centered Count + Sort Toggle */}
+        <div className="flex items-center justify-center border-b border-zinc-100 pb-2.5">
+          <button
+            type="button"
+            onClick={() =>
+              setSortMode((prev) => (prev === 'top' ? 'newest' : 'top'))
+            }
+            className="flex items-center gap-1.5 text-[13px] font-bold text-zinc-900"
+            title={sortMode === 'top' ? 'Top comments' : 'Newest comments'}
+          >
+            <span>
+              {totalCount} {strings.commentsTitle}
+            </span>
+            <ListFilter className="h-3.5 w-3.5 text-zinc-700" />
           </button>
         </div>
 
@@ -213,9 +393,8 @@ export function CommentsDrawer({
                     onDelete={() => handleDeleteComment(comment)}
                   />
 
-                  {/* Nested replies */}
                   {comment.replies.length > 0 && (
-                    <div className="pl-11 space-y-2.5">
+                    <div className="space-y-2.5 pl-11">
                       {!isExpanded ? (
                         <button
                           type="button"
@@ -292,54 +471,130 @@ export function CommentsDrawer({
             </div>
           )}
 
-          {/* Quick Emoji Strip */}
-          <div className="mb-2 flex items-center gap-3 px-1">
-            {QUICK_EMOJIS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                onClick={() => {
-                  setDraft((prev) => `${prev}${emoji}`);
-                  inputRef.current?.focus();
-                }}
-                className="text-lg leading-none transition-transform active:scale-125"
-              >
-                {emoji}
-              </button>
-            ))}
-          </div>
+          {showEmojis && (
+            <div className="mb-2 flex items-center gap-3.5 px-1">
+              {QUICK_EMOJIS.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => {
+                    setDraft((prev) => `${prev}${emoji}`);
+                    inputRef.current?.focus();
+                  }}
+                  className="text-xl leading-none transition-transform active:scale-125"
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
 
-          <form onSubmit={handleSubmit} className="flex items-center gap-2">
+          <form onSubmit={handleSubmitText} className="flex items-center gap-2">
             {currentUser?.photo_url ? (
               <img
                 src={currentUser.photo_url}
                 alt={currentUser.first_name}
-                className="h-8 w-8 shrink-0 rounded-full object-cover"
+                className="h-9 w-9 shrink-0 rounded-full object-cover"
               />
             ) : (
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#25F4EE] to-[#FE2C55] text-xs font-black text-white">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#25F4EE] to-[#FE2C55] text-xs font-black text-white">
                 {userInitial}
               </div>
             )}
 
-            <input
-              ref={inputRef}
-              type="text"
-              maxLength={500}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={strings.addComment}
-              className="min-w-0 flex-1 rounded-full bg-zinc-100 px-3.5 py-2 text-[13px] text-zinc-900 placeholder-zinc-400 outline-none focus:ring-1 focus:ring-zinc-300"
-            />
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-full bg-zinc-100 px-3.5 py-1.5">
+              {recording ? (
+                <div className="flex flex-1 items-center gap-2 py-0.5 text-xs font-bold text-[#FE2C55]">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-[#FE2C55]" />
+                  <span>Recording {formatVoiceDuration(recordSec)}...</span>
+                </div>
+              ) : (
+                <input
+                  ref={inputRef}
+                  type="text"
+                  maxLength={500}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder={strings.addComment}
+                  className="min-w-0 flex-1 bg-transparent py-0.5 text-[13px] text-zinc-900 placeholder-zinc-400 outline-none"
+                />
+              )}
 
-            <button
-              type="submit"
-              disabled={submitting || !draft.trim()}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FE2C55] text-white disabled:opacity-35 active:scale-90"
-              aria-label="Send comment"
-            >
-              <Send className="h-3.5 w-3.5" />
-            </button>
+              {r2Enabled && !recording && (
+                <label
+                  className="cursor-pointer p-1 text-zinc-600 hover:text-zinc-900"
+                  title="Upload image"
+                >
+                  <ImageIcon className="h-4.5 w-4.5" />
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    className="hidden"
+                    disabled={submitting}
+                    onChange={(e) => {
+                      handleImagePicked(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
+
+              {r2Enabled && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={toggleVoiceRecording}
+                  className={`p-1 ${
+                    recording
+                      ? 'text-[#FE2C55]'
+                      : 'text-zinc-600 hover:text-zinc-900'
+                  }`}
+                  title={recording ? 'Stop & send voice' : 'Record voice comment'}
+                >
+                  {recording ? (
+                    <Square className="h-4 w-4 fill-[#FE2C55]" />
+                  ) : (
+                    <Mic className="h-4.5 w-4.5" />
+                  )}
+                </button>
+              )}
+
+              {!recording && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowEmojis((v) => !v)}
+                    className="p-1 text-zinc-600 hover:text-zinc-900"
+                    aria-label="Emoji"
+                  >
+                    <Smile className="h-4.5 w-4.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraft((prev) => `${prev}@`);
+                      inputRef.current?.focus();
+                    }}
+                    className="p-1 text-zinc-600 hover:text-zinc-900"
+                    aria-label="Mention"
+                  >
+                    <AtSign className="h-4.5 w-4.5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {draft.trim() && !recording && (
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FE2C55] text-white disabled:opacity-40 active:scale-90"
+                aria-label="Send comment"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            )}
           </form>
         </div>
       </div>
@@ -363,70 +618,171 @@ function CommentRow({
   onDelete: () => void;
 }) {
   const initial = (comment.author_name || 'V').slice(0, 1).toUpperCase();
+  const [disliked, setDisliked] = useState(false);
+
   return (
     <div className="flex items-start gap-2.5">
       {comment.author_photo_url ? (
         <img
           src={comment.author_photo_url}
           alt={comment.author_name}
-          className={`${compact ? 'h-6 w-6' : 'h-8 w-8'} shrink-0 rounded-full object-cover ring-1 ring-zinc-200`}
+          className={`${compact ? 'h-7 w-7' : 'h-9 w-9'} shrink-0 rounded-full object-cover ring-1 ring-zinc-200`}
         />
       ) : (
         <div
           className={`${
-            compact ? 'h-6 w-6 text-[10px]' : 'h-8 w-8 text-xs'
-          } flex shrink-0 items-center justify-center rounded-full bg-zinc-800 font-bold text-white`}
+            compact ? 'h-7 w-7 text-[11px]' : 'h-9 w-9 text-xs'
+          } flex shrink-0 items-center justify-center rounded-full bg-[#0f766e] font-bold text-white ring-2 ring-[#25F4EE]/60`}
         >
           {initial}
         </div>
       )}
 
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold text-zinc-500">
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="text-[12.5px] font-semibold text-zinc-500">
           {comment.author_name}
-          {comment.author_username ? ` · @${comment.author_username}` : ''}
         </p>
-        <p className="mt-0.5 break-words text-[13.5px] leading-snug text-zinc-900">
-          {comment.body}
-        </p>
-        <div className="mt-1 flex items-center gap-3 text-[11px] font-medium text-zinc-400">
-          <span>{formatRelativeDate(comment.created_at)}</span>
-          <button
-            type="button"
-            onClick={onReply}
-            className="font-semibold text-zinc-500 hover:text-zinc-900"
-          >
-            {replyLabel}
-          </button>
-          {comment.can_delete && (
+
+        {comment.media_type === 'voice' && comment.media_url && (
+          <VoiceNotePill
+            url={comment.media_url}
+            durationSec={comment.audio_duration_sec}
+          />
+        )}
+
+        {comment.media_type === 'image' && comment.media_url && (
+          <img
+            src={comment.media_url}
+            alt="Comment attachment"
+            className="max-h-48 max-w-[175px] rounded-xl border border-zinc-200 object-cover"
+          />
+        )}
+
+        {comment.body && (
+          <p className="break-words text-[14px] font-medium leading-snug text-zinc-900">
+            {comment.body}
+          </p>
+        )}
+
+        <div className="flex items-center justify-between pt-0.5">
+          <div className="flex items-center gap-3 text-[12px] font-medium text-zinc-400">
+            <span>{formatRelativeDate(comment.created_at)}</span>
             <button
               type="button"
-              onClick={onDelete}
-              className="text-zinc-400 hover:text-[#FE2C55]"
-              aria-label="Delete comment"
+              onClick={onReply}
+              className="font-semibold text-zinc-500 hover:text-zinc-900"
             >
-              <Trash2 className="h-3 w-3" />
+              {replyLabel}
             </button>
-          )}
+            {comment.can_delete && (
+              <button
+                type="button"
+                onClick={onDelete}
+                className="text-zinc-400 hover:text-[#FE2C55]"
+                aria-label="Delete comment"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 text-zinc-400">
+            <button
+              type="button"
+              onClick={onLike}
+              className="flex items-center gap-1 active:scale-90"
+            >
+              <Heart
+                className={`h-4 w-4 ${
+                  comment.is_liked
+                    ? 'fill-[#FE2C55] text-[#FE2C55]'
+                    : 'text-zinc-400'
+                }`}
+              />
+              {comment.likes_count > 0 && (
+                <span className="text-[12px] font-semibold text-zinc-500">
+                  {formatCount(comment.likes_count)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDisliked((v) => !v)}
+              className="active:scale-90"
+              aria-label="Dislike"
+            >
+              <ThumbsDown
+                className={`h-3.5 w-3.5 ${
+                  disliked ? 'fill-zinc-600 text-zinc-600' : 'text-zinc-400'
+                }`}
+              />
+            </button>
+          </div>
         </div>
       </div>
+    </div>
+  );
+}
 
+function VoiceNotePill({
+  url,
+  durationSec,
+}: {
+  url: string;
+  durationSec?: number | null;
+}) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+
+  function togglePlay() {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      audio.play().catch(() => {});
+      setPlaying(true);
+    } else {
+      audio.pause();
+      setPlaying(false);
+    }
+  }
+
+  return (
+    <div className="inline-flex items-center gap-2.5 rounded-2xl bg-zinc-100 px-3 py-2">
+      <audio
+        ref={audioRef}
+        src={url}
+        onEnded={() => setPlaying(false)}
+        preload="none"
+      />
       <button
         type="button"
-        onClick={onLike}
-        className="flex shrink-0 flex-col items-center gap-0.5 pt-1 text-zinc-400 active:scale-90"
+        onClick={togglePlay}
+        className="flex h-6 w-6 items-center justify-center rounded-full bg-zinc-900 text-white active:scale-90"
+        aria-label={playing ? 'Pause voice comment' : 'Play voice comment'}
       >
-        <Heart
-          className={`h-4 w-4 ${
-            comment.is_liked ? 'fill-[#FE2C55] text-[#FE2C55]' : 'text-zinc-400'
-          }`}
-        />
-        {comment.likes_count > 0 && (
-          <span className="text-[10px] font-semibold text-zinc-500">
-            {formatCount(comment.likes_count)}
-          </span>
+        {playing ? (
+          <Pause className="h-3 w-3 fill-white" />
+        ) : (
+          <Play className="ml-0.5 h-3 w-3 fill-white" />
         )}
       </button>
+
+      <div className="flex items-center gap-[2.5px]">
+        {WAVE_BARS.map((h, i) => (
+          <span
+            key={i}
+            style={{ height: `${h}px` }}
+            className={`w-[2.5px] rounded-full ${
+              playing ? 'animate-pulse bg-[#FE2C55]' : 'bg-zinc-900'
+            }`}
+          />
+        ))}
+      </div>
+
+      <span className="text-xs font-bold tabular-nums text-zinc-900">
+        {formatVoiceDuration(durationSec)}
+      </span>
     </div>
   );
 }

@@ -59,6 +59,9 @@ export interface EpisodeComment {
   author_photo_url: string | null;
   parent_id: number | null;
   body: string;
+  media_url?: string | null;
+  media_type?: 'image' | 'voice' | null;
+  audio_duration_sec?: number | null;
   likes_count: number;
   created_at: string;
   is_liked: boolean;

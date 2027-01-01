@@ -61,7 +61,7 @@ export function exportCatalogSnapshot(db, { includeUsers = true } = {}) {
   const comments = db
     .prepare(
       `SELECT id, episode_id, user_id, author_name, author_username, author_photo_url,
-              parent_id, body, likes_count, created_at
+              parent_id, body, media_url, media_type, audio_duration_sec, likes_count, created_at
        FROM episode_comments ORDER BY id ASC`,
     )
     .all();
@@ -144,8 +144,8 @@ export function importCatalogSnapshot(db, snapshot) {
   const insertComment = db.prepare(`
     INSERT OR IGNORE INTO episode_comments (
       id, episode_id, user_id, author_name, author_username, author_photo_url,
-      parent_id, body, likes_count, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      parent_id, body, media_url, media_type, audio_duration_sec, likes_count, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertFav = db.prepare(
@@ -247,7 +247,10 @@ export function importCatalogSnapshot(db, snapshot) {
         c.author_username ?? null,
         c.author_photo_url ?? null,
         c.parent_id ?? null,
-        c.body,
+        c.body || '',
+        c.media_url ?? null,
+        c.media_type ?? null,
+        c.audio_duration_sec ?? null,
         c.likes_count ?? 0,
         c.created_at || new Date().toISOString(),
       );

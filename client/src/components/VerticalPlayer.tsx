@@ -24,7 +24,7 @@ interface VerticalPlayerProps {
   onOpenDramaDetail: (dramaId: number) => void;
   onJumpToDramaEpisode: (dramaId: number, episodeNumber: number) => void;
   onCommentCountChange: (episodeId: number, totalCount: number) => void;
-  onOpenSearch: () => void;
+  onOpenSearch: (initialQuery?: string) => void;
   onOpenDiscover: () => void;
 }
 
@@ -214,7 +214,7 @@ export function VerticalPlayer({
 
         <button
           type="button"
-          onClick={onOpenSearch}
+          onClick={() => onOpenSearch()}
           className="flex h-8 w-8 items-center justify-center text-white drop-shadow active:scale-90"
           aria-label="Search"
         >
@@ -302,9 +302,20 @@ export function VerticalPlayer({
       <CommentsDrawer
         open={commentsEpisodeId !== null}
         episodeId={commentsEpisodeId}
+        searchLabel={
+          currentItem
+            ? lang === 'km'
+              ? currentItem.drama_title_km
+              : currentItem.drama_title_en
+            : strings.appName
+        }
         lang={lang}
         currentUser={currentUser}
         onClose={() => setCommentsEpisodeId(null)}
+        onSearchTopic={(q) => {
+          setCommentsEpisodeId(null);
+          onOpenSearch(q);
+        }}
         onCountChange={onCommentCountChange}
       />
     </div>

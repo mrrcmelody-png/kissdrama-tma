@@ -13,7 +13,20 @@ const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
+  'image/gif',
   'image/svg+xml',
+]);
+
+const ALLOWED_COMMENT_MEDIA_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'audio/webm',
+  'audio/mp4',
+  'audio/mpeg',
+  'audio/ogg',
+  'audio/aac',
 ]);
 
 function encodeRfc3986(str) {
@@ -46,11 +59,23 @@ function deriveSigningKey(secretAccessKey, dateStamp, region = 'auto', service =
 }
 
 export function sanitizeUploadParams({ filename, contentType, folder }) {
-  const safeFolder = folder === 'posters' ? 'posters' : 'videos';
-  const cleanType = String(contentType || '').trim().toLowerCase();
+  const safeFolder =
+    folder === 'posters'
+      ? 'posters'
+      : folder === 'comments'
+        ? 'comments'
+        : 'videos';
+  const cleanType = String(contentType || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
 
   const allowedSet =
-    safeFolder === 'posters' ? ALLOWED_IMAGE_TYPES : ALLOWED_VIDEO_TYPES;
+    safeFolder === 'posters'
+      ? ALLOWED_IMAGE_TYPES
+      : safeFolder === 'comments'
+        ? ALLOWED_COMMENT_MEDIA_TYPES
+        : ALLOWED_VIDEO_TYPES;
   if (!allowedSet.has(cleanType)) {
     return {
       ok: false,
@@ -61,9 +86,11 @@ export function sanitizeUploadParams({ filename, contentType, folder }) {
   const rawExt = path.extname(String(filename || '')).toLowerCase();
   const safeExt = /^\.[a-z0-9]{1,6}$/.test(rawExt)
     ? rawExt
-    : safeFolder === 'posters'
-      ? '.webp'
-      : '.mp4';
+    : cleanType.startsWith('audio/')
+      ? '.webm'
+      : safeFolder === 'posters' || cleanType.startsWith('image/')
+        ? '.webp'
+        : '.mp4';
 
   const uniquePart = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
   const key = `${safeFolder}/${uniquePart}${safeExt}`;

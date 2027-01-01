@@ -129,24 +129,66 @@ export function getWatchHistory() {
   return apiFetch<{ history: WatchHistoryItem[] }>('/api/episodes/history/list');
 }
 
-export function getEpisodeComments(episodeId: number) {
-  return apiFetch<{ comments: EpisodeComment[]; totalCount: number }>(
-    `/api/episodes/${episodeId}/comments`,
-  );
+export function getEpisodeComments(
+  episodeId: number,
+  sort: 'top' | 'newest' = 'top',
+) {
+  return apiFetch<{
+    comments: EpisodeComment[];
+    totalCount: number;
+    r2Enabled?: boolean;
+  }>(`/api/episodes/${episodeId}/comments?sort=${sort}`);
 }
 
 export function postEpisodeComment(
   episodeId: number,
-  body: string,
-  parentId?: number | null,
+  payload: {
+    body?: string;
+    parentId?: number | null;
+    mediaUrl?: string | null;
+    mediaType?: 'image' | 'voice' | null;
+    audioDurationSec?: number | null;
+  },
 ) {
   return apiFetch<{ comment: EpisodeComment; totalCount: number }>(
     `/api/episodes/${episodeId}/comments`,
     {
       method: 'POST',
-      body: JSON.stringify({ body, parent_id: parentId ?? null }),
+      body: JSON.stringify({
+        body: payload.body || '',
+        parent_id: payload.parentId ?? null,
+        media_url: payload.mediaUrl ?? null,
+        media_type: payload.mediaType ?? null,
+        audio_duration_sec: payload.audioDurationSec ?? null,
+      }),
     },
   );
+}
+
+export async function uploadCommentMediaToR2(
+  episodeId: number,
+  file: Blob,
+  filename: string,
+  contentType: string,
+): Promise<string> {
+  const { uploadUrl, publicUrl } = await apiFetch<{
+    uploadUrl: string;
+    publicUrl: string;
+  }>(`/api/episodes/${episodeId}/comment-upload-url`, {
+    method: 'POST',
+    body: JSON.stringify({ filename, contentType }),
+  });
+
+  const cleanType = contentType.split(';')[0].trim();
+  const putRes = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': cleanType },
+    body: file,
+  });
+  if (!putRes.ok) {
+    throw new Error(`Upload failed (HTTP ${putRes.status})`);
+  }
+  return publicUrl;
 }
 
 export function toggleCommentLike(commentId: number) {

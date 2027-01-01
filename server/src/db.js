@@ -115,7 +115,10 @@ export function initDatabase(dbPath) {
       author_username TEXT,
       author_photo_url TEXT,
       parent_id INTEGER,
-      body TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      media_url TEXT,
+      media_type TEXT CHECK (media_type IN ('image', 'voice')),
+      audio_duration_sec INTEGER,
       likes_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE,
@@ -146,6 +149,12 @@ export function initDatabase(dbPath) {
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'can_notify')) {
     db.exec('ALTER TABLE users ADD COLUMN can_notify INTEGER NOT NULL DEFAULT 0;');
+  }
+  const commentCols = db.prepare('PRAGMA table_info(episode_comments)').all();
+  if (!commentCols.some((c) => c.name === 'media_url')) {
+    db.exec('ALTER TABLE episode_comments ADD COLUMN media_url TEXT;');
+    db.exec('ALTER TABLE episode_comments ADD COLUMN media_type TEXT;');
+    db.exec('ALTER TABLE episode_comments ADD COLUMN audio_duration_sec INTEGER;');
   }
 
   return db;
