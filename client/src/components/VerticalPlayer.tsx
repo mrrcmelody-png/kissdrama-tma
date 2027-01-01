@@ -63,6 +63,7 @@ export function VerticalPlayer({
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewedIdsRef = useRef<Set<number>>(new Set());
+  const historySyncedIdsRef = useRef<Set<number>>(new Set());
   const prewarmedUrlsRef = useRef<Set<string>>(new Set());
   const touchStartXRef = useRef<number>(0);
   const touchStartYRef = useRef<number | null>(null);
@@ -105,9 +106,14 @@ export function VerticalPlayer({
     if (!viewedIdsRef.current.has(currentItem.id)) {
       viewedIdsRef.current.add(currentItem.id);
       recordEpisodeView(currentItem.id).catch(() => {});
-      saveWatchHistory(currentItem.drama_id, currentItem.id, 0).catch(() => {});
     }
-  }, [currentItem?.id]);
+    if (currentUser && !historySyncedIdsRef.current.has(currentItem.id)) {
+      historySyncedIdsRef.current.add(currentItem.id);
+      saveWatchHistory(currentItem.drama_id, currentItem.id, 0).catch(() => {
+        historySyncedIdsRef.current.delete(currentItem.id);
+      });
+    }
+  }, [currentItem?.id, currentUser?.id]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {

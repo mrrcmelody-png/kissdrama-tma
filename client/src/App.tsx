@@ -1,5 +1,5 @@
 import { Bookmark, Compass, Home, Plus, User as UserIcon } from 'lucide-react';
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { VerticalPlayer } from './components/VerticalPlayer';
 import {
   authenticateTelegram,
@@ -70,7 +70,12 @@ import {
   requestTelegramWriteAccess,
   triggerHaptic,
 } from './lib/telegram';
-import { markEpisodeWatched } from './lib/watched';
+import {
+  getWatchedEpisodeIds,
+  markEpisodeWatched,
+  prioritizeUnwatchedItems,
+  syncWatchedEpisodeIds,
+} from './lib/watched';
 import type {
   AdminProfile,
   Drama,
@@ -94,10 +99,19 @@ export function App() {
   const [authMode, setAuthMode] = useState<'telegram' | 'dev'>('dev');
   const [authReady, setAuthReady] = useState(false);
 
-  const [feed, setFeed] = useState<FeedItem[]>(() =>
-    readCachedJson<FeedItem[]>(FEED_CACHE_KEY, []),
-  );
+  const bootWatchedRef = useRef<Set<number>>(getWatchedEpisodeIds());
+  const [feed, setFeed] = useState<FeedItem[]>(() => {
+    const cached = readCachedJson<FeedItem[]>(FEED_CACHE_KEY, []);
+    const target = getLaunchTarget();
+    return target.dramaId
+      ? cached
+      : prioritizeUnwatchedItems(cached, bootWatchedRef.current);
+  });
   const [activeIndex, setActiveIndex] = useState(0);
+  const activeIndexRef = useRef(0);
+  useEffect(() => {
+    activeIndexRef.current = activeIndex;
+  }, [activeIndex]);
   const [feedLoading, setFeedLoading] = useState(() => feed.length === 0);
   const [resumeTimeSec, setResumeTimeSec] = useState(0);
   const [autoPlayNext, setAutoPlayNext] = useState(true);
@@ -213,10 +227,13 @@ export function App() {
 
     getShotsFeed(linkDramaId)
       .then((res) => {
-        setFeed(res.feed);
-        writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+        const ordered = linkDramaId
+          ? res.feed
+          : prioritizeUnwatchedItems(res.feed, bootWatchedRef.current);
+        setFeed(ordered);
+        writeCachedJson(FEED_CACHE_KEY, ordered.slice(0, 24));
         if (linkDramaId && linkEpNum) {
-          const idx = res.feed.findIndex(
+          const idx = ordered.findIndex(
             (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
           );
           if (idx >= 0) setActiveIndex(idx);
@@ -242,10 +259,29 @@ export function App() {
 
     getShotsFeed(linkDramaId)
       .then((res) => {
-        setFeed(res.feed);
-        writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+        const serverWatchedIds = res.feed
+          .filter((item) => item.is_watched)
+          .map((item) => item.id);
+        syncWatchedEpisodeIds(serverWatchedIds);
+        for (const id of serverWatchedIds) {
+          bootWatchedRef.current.add(id);
+        }
+
+        const ordered = linkDramaId
+          ? res.feed
+          : prioritizeUnwatchedItems(res.feed, bootWatchedRef.current);
+
+        setFeed((prev) => {
+          // If the user already swiped mid-session, keep current video order and refresh flags
+          if (!linkDramaId && activeIndexRef.current > 0 && prev.length > 0) {
+            const freshById = new Map(ordered.map((item) => [item.id, item]));
+            return prev.map((item) => freshById.get(item.id) || item);
+          }
+          return ordered;
+        });
+        writeCachedJson(FEED_CACHE_KEY, ordered.slice(0, 24));
         if (linkDramaId && linkEpNum) {
-          const idx = res.feed.findIndex(
+          const idx = ordered.findIndex(
             (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
           );
           if (idx >= 0) setActiveIndex(idx);

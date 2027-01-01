@@ -112,6 +112,15 @@ export function initDatabase(dbPath) {
       FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS user_watched_episodes (
+      user_id INTEGER NOT NULL,
+      episode_id INTEGER NOT NULL,
+      watched_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, episode_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS episode_comments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       episode_id INTEGER NOT NULL,
@@ -148,6 +157,7 @@ export function initDatabase(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_episodes_drama ON episodes(drama_id, episode_number);
     CREATE INDEX IF NOT EXISTS idx_dramas_genre ON dramas(genre);
     CREATE INDEX IF NOT EXISTS idx_history_user ON watch_history(user_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_watched_user ON user_watched_episodes(user_id, watched_at DESC);
     CREATE INDEX IF NOT EXISTS idx_comments_episode ON episode_comments(episode_id, created_at DESC);
   `);
 

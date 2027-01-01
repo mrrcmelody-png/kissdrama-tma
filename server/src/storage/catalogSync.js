@@ -89,6 +89,9 @@ export function exportCatalogSnapshot(db, { includeUsers = true } = {}) {
   const watchHistory = db
     .prepare('SELECT * FROM watch_history ORDER BY updated_at ASC')
     .all();
+  const userWatchedEpisodes = db
+    .prepare('SELECT * FROM user_watched_episodes ORDER BY watched_at ASC')
+    .all();
   const appSettings = db
     .prepare('SELECT key, value FROM app_settings ORDER BY key ASC')
     .all();
@@ -104,6 +107,7 @@ export function exportCatalogSnapshot(db, { includeUsers = true } = {}) {
     episodeLikes,
     commentLikes,
     watchHistory,
+    userWatchedEpisodes,
     appSettings,
   };
 }
@@ -165,6 +169,10 @@ export function importCatalogSnapshot(db, snapshot) {
     INSERT OR IGNORE INTO watch_history (user_id, drama_id, episode_id, progress_sec, updated_at)
     VALUES (?, ?, ?, ?, ?)
   `);
+  const insertWatchedEpisode = db.prepare(`
+    INSERT OR IGNORE INTO user_watched_episodes (user_id, episode_id, watched_at)
+    VALUES (?, ?, ?)
+  `);
   const insertSetting = db.prepare(`
     INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)
   `);
@@ -183,6 +191,9 @@ export function importCatalogSnapshot(db, snapshot) {
     : [];
   const watchHistory = Array.isArray(snapshot.watchHistory)
     ? snapshot.watchHistory
+    : [];
+  const userWatchedEpisodes = Array.isArray(snapshot.userWatchedEpisodes)
+    ? snapshot.userWatchedEpisodes
     : [];
   const appSettings = Array.isArray(snapshot.appSettings)
     ? snapshot.appSettings
@@ -297,6 +308,18 @@ export function importCatalogSnapshot(db, snapshot) {
         h.episode_id,
         h.progress_sec ?? 0,
         h.updated_at || new Date().toISOString(),
+      );
+      insertWatchedEpisode.run(
+        h.user_id,
+        h.episode_id,
+        h.updated_at || new Date().toISOString(),
+      );
+    }
+    for (const w of userWatchedEpisodes) {
+      insertWatchedEpisode.run(
+        w.user_id,
+        w.episode_id,
+        w.watched_at || new Date().toISOString(),
       );
     }
 

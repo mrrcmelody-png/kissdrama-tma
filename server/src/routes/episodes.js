@@ -77,6 +77,7 @@ export function createEpisodesRouter(
 
     const likedSet = new Set();
     const favoriteSet = new Set();
+    const watchedSet = new Set();
     if (req.user) {
       for (const row of db
         .prepare('SELECT episode_id FROM episode_likes WHERE user_id = ?')
@@ -88,9 +89,19 @@ export function createEpisodesRouter(
         .all(req.user.id)) {
         favoriteSet.add(row.drama_id);
       }
+      for (const row of db
+        .prepare('SELECT episode_id FROM user_watched_episodes WHERE user_id = ?')
+        .all(req.user.id)) {
+        watchedSet.add(row.episode_id);
+      }
+      for (const row of db
+        .prepare('SELECT episode_id FROM watch_history WHERE user_id = ?')
+        .all(req.user.id)) {
+        watchedSet.add(row.episode_id);
+      }
     }
 
-    const feed = rows.map((row) => {
+    const mappedFeed = rows.map((row) => {
       const photoUrls = parsePhotoUrls(row.photo_urls);
       const pending = store ? store.getPendingEpisodeViews(row.id) : 0;
       return {
@@ -104,8 +115,25 @@ export function createEpisodesRouter(
         real_views_count: (row.real_views_count ?? 0) + pending,
         is_liked: likedSet.has(row.id),
         is_favorite_drama: favoriteSet.has(row.drama_id),
+        is_watched: watchedSet.has(row.id),
       };
     });
+
+    // Prioritize unwatched videos first for each user while preserving deep-linked drama order
+    const feed = validDramaId
+      ? [
+          ...mappedFeed.filter((item) => item.drama_id === validDramaId),
+          ...mappedFeed.filter(
+            (item) => item.drama_id !== validDramaId && !item.is_watched,
+          ),
+          ...mappedFeed.filter(
+            (item) => item.drama_id !== validDramaId && item.is_watched,
+          ),
+        ]
+      : [
+          ...mappedFeed.filter((item) => !item.is_watched),
+          ...mappedFeed.filter((item) => item.is_watched),
+        ];
 
     res.json({ feed });
   });
@@ -194,6 +222,16 @@ export function createEpisodesRouter(
       return res.status(404).json({ error: 'Episode not found' });
     }
 
+    if (req.user) {
+      db.prepare(`
+        INSERT INTO user_watched_episodes (user_id, episode_id, watched_at)
+        VALUES (?, ?, datetime('now'))
+        ON CONFLICT(user_id, episode_id) DO UPDATE SET
+          watched_at = datetime('now')
+      `).run(req.user.id, episodeId);
+      store?.markStateDirty();
+    }
+
     if (store) {
       const pending = store.queueEpisodeView(episodeId, ep.drama_id);
       return res.json({
@@ -276,6 +314,13 @@ export function createEpisodesRouter(
         progress_sec = excluded.progress_sec,
         updated_at = datetime('now')
     `).run(req.user.id, dramaId, episodeId, progressSec);
+
+    db.prepare(`
+      INSERT INTO user_watched_episodes (user_id, episode_id, watched_at)
+      VALUES (?, ?, datetime('now'))
+      ON CONFLICT(user_id, episode_id) DO UPDATE SET
+        watched_at = datetime('now')
+    `).run(req.user.id, episodeId);
 
     store?.markStateDirty();
     res.json({ ok: true, drama_id: dramaId, episode_id: episodeId, progress_sec: progressSec });

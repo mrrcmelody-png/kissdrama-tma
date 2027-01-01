@@ -228,6 +228,18 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   assert.equal(histData.history.length, 1);
   assert.equal(histData.history[0].progress_sec, 24.5);
 
+  // 8b. Unfiltered feed prioritizes unwatched episodes ahead of watched ones for that user
+  const personalizedFeedRes = await fetch(`${baseUrl}/api/episodes/feed`, {
+    headers: authHeaders,
+  });
+  assert.equal(personalizedFeedRes.status, 200);
+  const personalizedFeed = (await personalizedFeedRes.json()).feed;
+  assert.ok(personalizedFeed.length > 1);
+  assert.equal(personalizedFeed[0].is_watched, false);
+  const lastFeedItem = personalizedFeed[personalizedFeed.length - 1];
+  assert.equal(lastFeedItem.id, firstEpisodeId);
+  assert.equal(lastFeedItem.is_watched, true);
+
   // 9. Admin Studio: reject without X-Admin-Key, allow with key
   const deniedAdmin = await fetch(`${baseUrl}/api/admin/dramas`, {
     method: 'POST',

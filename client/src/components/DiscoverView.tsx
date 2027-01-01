@@ -99,8 +99,12 @@ export function DiscoverView({
       );
     });
 
-    const unwatched = matched.filter((item) => !watchedSet.has(item.id));
-    const watched = matched.filter((item) => watchedSet.has(item.id));
+    const unwatched = matched.filter(
+      (item) => !item.is_watched && !watchedSet.has(item.id),
+    );
+    const watched = matched.filter(
+      (item) => Boolean(item.is_watched) || watchedSet.has(item.id),
+    );
 
     return [
       ...seededShuffle(unwatched, shuffleSeed),

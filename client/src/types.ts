@@ -100,6 +100,7 @@ export interface FeedItem extends Episode {
   drama_total_episodes: number;
   is_liked: boolean;
   is_favorite_drama: boolean;
+  is_watched?: boolean;
 }
 
 export interface WatchHistoryItem {
