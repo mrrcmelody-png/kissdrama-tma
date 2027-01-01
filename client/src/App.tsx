@@ -412,10 +412,13 @@ export function App() {
       return;
     }
 
-    setFeedLoading(true);
+    if (feed.length === 0) {
+      setFeedLoading(true);
+    }
     try {
       const res = await getShotsFeed(dramaId);
       setFeed(res.feed);
+      writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
       const targetIdx = res.feed.findIndex(
         (f) => f.drama_id === dramaId && f.episode_number === episodeNumber,
       );

@@ -45,12 +45,14 @@ export function VideoSlide({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const tapTimerRef = useRef<number | null>(null);
+  const bufferingTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<number>(0);
   const lastSavedSecRef = useRef<number>(0);
   const appliedInitialSeekRef = useRef<boolean>(false);
 
   const [paused, setPaused] = useState(false);
   const [buffering, setBuffering] = useState(false);
+  const [hasFrame, setHasFrame] = useState(false);
   const [videoError, setVideoError] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(item.duration_sec || 60);
@@ -63,6 +65,7 @@ export function VideoSlide({
 
     let cancelled = false;
     setVideoError(false);
+    setHasFrame(false);
     appliedInitialSeekRef.current = false;
 
     const isHls =
@@ -81,7 +84,11 @@ export function VideoSlide({
             const hls = new HlsModule({
               enableWorker: true,
               lowLatencyMode: false,
-              maxBufferLength: 20,
+              startLevel: -1,
+              capLevelToPlayerSize: true,
+              maxBufferLength: 12,
+              maxMaxBufferLength: 24,
+              backBufferLength: 10,
             });
             hlsRef.current = hls;
             hls.loadSource(item.video_url);
@@ -104,6 +111,10 @@ export function VideoSlide({
 
     return () => {
       cancelled = true;
+      if (bufferingTimerRef.current) {
+        window.clearTimeout(bufferingTimerRef.current);
+        bufferingTimerRef.current = null;
+      }
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -115,13 +126,13 @@ export function VideoSlide({
     const video = videoRef.current;
     if (!video || !shouldLoad) return;
 
-    video.muted = false;
     video.playbackRate = playbackRate;
 
     let removeUnlockListener: (() => void) | null = null;
     let resetTimer: number | null = null;
 
     if (isActive) {
+      video.muted = false;
       setPaused(false);
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
@@ -151,7 +162,14 @@ export function VideoSlide({
         });
       }
     } else {
+      // Keep inactive slides muted so iOS/Android WebViews allow background preload="auto"
+      video.muted = true;
       video.pause();
+      if (bufferingTimerRef.current) {
+        window.clearTimeout(bufferingTimerRef.current);
+        bufferingTimerRef.current = null;
+      }
+      setBuffering(false);
       resetTimer = window.setTimeout(() => {
         if (video.currentTime > 0) {
           video.currentTime = 0;
@@ -245,14 +263,32 @@ export function VideoSlide({
     return `${m.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}`;
   };
 
+  const clearBuffering = () => {
+    if (bufferingTimerRef.current) {
+      window.clearTimeout(bufferingTimerRef.current);
+      bufferingTimerRef.current = null;
+    }
+    setBuffering(false);
+  };
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-black select-none">
+      {/* Instant crisp thumbnail backdrop until first video frame renders */}
+      {!hasFrame && (item.thumbnail_url || item.drama_poster_url) && (
+        <img
+          src={item.thumbnail_url || item.drama_poster_url}
+          alt={dramaTitle}
+          className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain"
+        />
+      )}
+
       {/* Pure black TikTok-style video stage */}
       <video
         ref={videoRef}
         playsInline
+        muted={!isActive}
         preload={shouldLoad ? 'auto' : 'none'}
-        poster={item.thumbnail_url}
+        poster={item.thumbnail_url || item.drama_poster_url}
         loop={!autoPlayNext}
         onLoadedMetadata={(e) => {
           const vid = e.currentTarget;
@@ -269,14 +305,27 @@ export function VideoSlide({
             appliedInitialSeekRef.current = true;
           }
         }}
-        onWaiting={() => setBuffering(true)}
-        onCanPlay={() => setBuffering(false)}
+        onLoadedData={() => {
+          setHasFrame(true);
+          clearBuffering();
+        }}
+        onWaiting={() => {
+          if (!bufferingTimerRef.current) {
+            bufferingTimerRef.current = window.setTimeout(() => {
+              setBuffering(true);
+            }, 350);
+          }
+        }}
+        onCanPlay={clearBuffering}
         onPlaying={() => {
-          setBuffering(false);
+          setHasFrame(true);
+          clearBuffering();
           setVideoError(false);
         }}
         onTimeUpdate={(e) => {
           const cur = e.currentTarget.currentTime;
+          if (cur > 0) setHasFrame(true);
+          clearBuffering();
           setProgress(cur);
           if (isActive && Math.abs(cur - lastSavedSecRef.current) >= 4) {
             lastSavedSecRef.current = cur;

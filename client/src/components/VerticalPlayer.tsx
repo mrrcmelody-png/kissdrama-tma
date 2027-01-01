@@ -57,6 +57,7 @@ export function VerticalPlayer({
   const [commentsEpisodeId, setCommentsEpisodeId] = useState<number | null>(null);
 
   const viewedIdsRef = useRef<Set<number>>(new Set());
+  const prewarmedUrlsRef = useRef<Set<string>>(new Set());
   const touchStartYRef = useRef<number | null>(null);
   const touchStartTimeRef = useRef<number>(0);
   const wheelLockRef = useRef<number>(0);
@@ -126,8 +127,9 @@ export function VerticalPlayer({
     applyTrackTransform(0, true);
   }, [applyTrackTransform]);
 
-  // Pre-warm upcoming thumbnails and posters so next slides render with zero delay
+  // Pre-warm upcoming thumbnails, posters, and the next MP4 header chunk
   useEffect(() => {
+    const controller = new AbortController();
     for (const offset of [1, 2]) {
       const next = visibleFeed[safeIndex + offset];
       if (!next) continue;
@@ -138,6 +140,24 @@ export function VerticalPlayer({
         }
       }
     }
+
+    const nextVideo = visibleFeed[safeIndex + 1];
+    if (
+      nextVideo &&
+      nextVideo.stream_type !== 'hls' &&
+      nextVideo.video_url.startsWith('https://') &&
+      !nextVideo.video_url.toLowerCase().includes('.m3u8') &&
+      !prewarmedUrlsRef.current.has(nextVideo.video_url)
+    ) {
+      prewarmedUrlsRef.current.add(nextVideo.video_url);
+      fetch(nextVideo.video_url, {
+        headers: { Range: 'bytes=0-393215' },
+        mode: 'cors',
+        signal: controller.signal,
+      }).catch(() => {});
+    }
+
+    return () => controller.abort();
   }, [safeIndex, visibleFeed]);
 
   function handleTouchStart(e: React.TouchEvent) {
