@@ -1,4 +1,11 @@
-import type { Drama, Episode, FeedItem, User, WatchHistoryItem } from '../types';
+import type {
+  Drama,
+  Episode,
+  EpisodeComment,
+  FeedItem,
+  User,
+  WatchHistoryItem,
+} from '../types';
 
 let authToken: string | null = null;
 
@@ -110,6 +117,42 @@ export function saveWatchHistory(
 
 export function getWatchHistory() {
   return apiFetch<{ history: WatchHistoryItem[] }>('/api/episodes/history/list');
+}
+
+export function getEpisodeComments(episodeId: number) {
+  return apiFetch<{ comments: EpisodeComment[]; totalCount: number }>(
+    `/api/episodes/${episodeId}/comments`,
+  );
+}
+
+export function postEpisodeComment(
+  episodeId: number,
+  body: string,
+  parentId?: number | null,
+) {
+  return apiFetch<{ comment: EpisodeComment; totalCount: number }>(
+    `/api/episodes/${episodeId}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ body, parent_id: parentId ?? null }),
+    },
+  );
+}
+
+export function toggleCommentLike(commentId: number) {
+  return apiFetch<{ comment_id: number; is_liked: boolean; likes_count: number }>(
+    `/api/episodes/comments/${commentId}/like`,
+    { method: 'POST' },
+  );
+}
+
+export function deleteEpisodeComment(commentId: number) {
+  return apiFetch<{
+    ok: boolean;
+    deleted_id: number;
+    episode_id: number;
+    totalCount: number;
+  }>(`/api/episodes/comments/${commentId}`, { method: 'DELETE' });
 }
 
 export function getAdminStatus(adminKey?: string) {

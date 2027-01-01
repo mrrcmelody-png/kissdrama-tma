@@ -46,7 +46,23 @@ export interface Episode {
   duration_sec: number;
   likes_count: number;
   views_count: number;
+  comments_count?: number;
   is_liked?: boolean;
+}
+
+export interface EpisodeComment {
+  id: number;
+  episode_id: number;
+  author_name: string;
+  author_username: string | null;
+  author_photo_url: string | null;
+  parent_id: number | null;
+  body: string;
+  likes_count: number;
+  created_at: string;
+  is_liked: boolean;
+  can_delete: boolean;
+  replies: EpisodeComment[];
 }
 
 export interface FeedItem extends Episode {

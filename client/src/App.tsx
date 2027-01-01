@@ -302,6 +302,7 @@ export function App() {
             lang={lang}
             autoPlayNext={autoPlayNext}
             loading={feedLoading}
+            currentUser={user}
             resumeTimeSec={resumeTimeSec}
             onChangeIndex={(idx) => {
               setResumeTimeSec(0);
@@ -312,6 +313,13 @@ export function App() {
             onOpenDramaDetail={(id) => setDetailDramaId(id)}
             onJumpToDramaEpisode={(dramaId, epNum) =>
               jumpToDramaEpisode(dramaId, epNum, 0)
+            }
+            onCommentCountChange={(episodeId, totalCount) =>
+              setFeed((prev) =>
+                prev.map((f) =>
+                  f.id === episodeId ? { ...f, comments_count: totalCount } : f,
+                ),
+              )
             }
             onOpenSearch={() => setSearchOpen(true)}
             onOpenDiscover={() => switchTab('discover')}

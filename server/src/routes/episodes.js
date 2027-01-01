@@ -1,7 +1,28 @@
 import express from 'express';
+import { syncCatalogToR2 } from '../storage/catalogSync.js';
 
-export function createEpisodesRouter(db, requireAuth, store = null) {
+export function createEpisodesRouter(
+  db,
+  requireAuth,
+  store = null,
+  config = null,
+) {
   const router = express.Router();
+
+  function triggerR2Sync() {
+    if (!config?.r2?.enabled || config?.r2?.skipNetworkSync) return;
+    syncCatalogToR2(db, config.r2).catch((err) => {
+      console.error('[r2-sync] comment backup failed:', err.message);
+    });
+  }
+
+  function isAdminUser(user) {
+    if (!user) return false;
+    return (
+      Array.isArray(config?.adminTelegramIds) &&
+      config.adminTelegramIds.includes(String(user.telegram_id))
+    );
+  }
 
   /**
    * GET /api/episodes/feed?dramaId=&episodeNumber=
@@ -240,6 +261,288 @@ export function createEpisodesRouter(db, requireAuth, store = null) {
     `).run(req.user.id, dramaId, episodeId, progressSec);
 
     res.json({ ok: true, drama_id: dramaId, episode_id: episodeId, progress_sec: progressSec });
+  });
+
+  /**
+   * GET /api/episodes/:id/comments
+   * Returns top-level comments with nested replies for an episode.
+   */
+  router.get('/:id/comments', (req, res) => {
+    const episodeId = Number(req.params.id);
+    if (!Number.isInteger(episodeId) || episodeId <= 0) {
+      return res.status(400).json({ error: 'Invalid episode id' });
+    }
+
+    const rows = db
+      .prepare(`
+        SELECT id, episode_id, user_id, author_name, author_username, author_photo_url,
+               parent_id, body, likes_count, created_at
+        FROM episode_comments
+        WHERE episode_id = ?
+        ORDER BY likes_count DESC, id DESC
+        LIMIT 200
+      `)
+      .all(episodeId);
+
+    const likedSet = new Set();
+    if (req.user) {
+      for (const l of db
+        .prepare(`
+          SELECT cl.comment_id FROM comment_likes cl
+          INNER JOIN episode_comments c ON c.id = cl.comment_id
+          WHERE cl.user_id = ? AND c.episode_id = ?
+        `)
+        .all(req.user.id, episodeId)) {
+        likedSet.add(l.comment_id);
+      }
+    }
+
+    const adminUser = isAdminUser(req.user);
+    const byId = new Map();
+    const topLevel = [];
+
+    for (const row of rows) {
+      const formatted = {
+        id: row.id,
+        episode_id: row.episode_id,
+        author_name: row.author_name,
+        author_username: row.author_username,
+        author_photo_url: row.author_photo_url,
+        parent_id: row.parent_id,
+        body: row.body,
+        likes_count: row.likes_count,
+        created_at: row.created_at,
+        is_liked: likedSet.has(row.id),
+        can_delete: Boolean(
+          req.user && (row.user_id === req.user.id || adminUser),
+        ),
+        replies: [],
+      };
+      byId.set(row.id, formatted);
+    }
+
+    for (const item of byId.values()) {
+      if (item.parent_id && byId.has(item.parent_id)) {
+        byId.get(item.parent_id).replies.push(item);
+      } else if (!item.parent_id) {
+        topLevel.push(item);
+      }
+    }
+
+    // Order replies chronologically inside each parent
+    for (const c of topLevel) {
+      c.replies.sort((a, b) => a.id - b.id);
+    }
+
+    res.json({ comments: topLevel, totalCount: rows.length });
+  });
+
+  /**
+   * POST /api/episodes/:id/comments
+   * Body: { body, parent_id? }
+   */
+  router.post('/:id/comments', requireAuth, (req, res) => {
+    const episodeId = Number(req.params.id);
+    if (!Number.isInteger(episodeId) || episodeId <= 0) {
+      return res.status(400).json({ error: 'Invalid episode id' });
+    }
+
+    const ep = db.prepare('SELECT id FROM episodes WHERE id = ?').get(episodeId);
+    if (!ep) {
+      return res.status(404).json({ error: 'Episode not found' });
+    }
+
+    const body = String(req.body?.body || '').trim();
+    if (!body || body.length > 500) {
+      return res
+        .status(400)
+        .json({ error: 'Comment must be between 1 and 500 characters' });
+    }
+
+    let parentId = req.body?.parent_id ? Number(req.body.parent_id) : null;
+    if (parentId !== null) {
+      if (!Number.isInteger(parentId) || parentId <= 0) {
+        return res.status(400).json({ error: 'Invalid parent_id' });
+      }
+      const parent = db
+        .prepare('SELECT id, parent_id FROM episode_comments WHERE id = ? AND episode_id = ?')
+        .get(parentId, episodeId);
+      if (!parent) {
+        return res.status(404).json({ error: 'Parent comment not found' });
+      }
+      // Keep replies one level deep like TikTok
+      if (parent.parent_id) {
+        parentId = parent.parent_id;
+      }
+    }
+
+    const authorName = [req.user.first_name, req.user.last_name]
+      .filter(Boolean)
+      .join(' ')
+      .trim() || req.user.username || 'Viewer';
+
+    db.exec('BEGIN');
+    let insertedId;
+    try {
+      const info = db
+        .prepare(`
+          INSERT INTO episode_comments (
+            episode_id, user_id, author_name, author_username, author_photo_url, parent_id, body
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `)
+        .run(
+          episodeId,
+          req.user.id,
+          authorName,
+          req.user.username || null,
+          req.user.photo_url || null,
+          parentId,
+          body,
+        );
+      insertedId = Number(info.lastInsertRowid);
+
+      db.prepare(
+        'UPDATE episodes SET comments_count = (SELECT COUNT(*) FROM episode_comments WHERE episode_id = ?) WHERE id = ?',
+      ).run(episodeId, episodeId);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    store?.invalidateCatalog();
+    triggerR2Sync();
+
+    const row = db
+      .prepare('SELECT * FROM episode_comments WHERE id = ?')
+      .get(insertedId);
+    const totalCount = db
+      .prepare('SELECT comments_count FROM episodes WHERE id = ?')
+      .get(episodeId).comments_count;
+
+    res.status(201).json({
+      comment: {
+        id: row.id,
+        episode_id: row.episode_id,
+        author_name: row.author_name,
+        author_username: row.author_username,
+        author_photo_url: row.author_photo_url,
+        parent_id: row.parent_id,
+        body: row.body,
+        likes_count: row.likes_count,
+        created_at: row.created_at,
+        is_liked: false,
+        can_delete: true,
+        replies: [],
+      },
+      totalCount,
+    });
+  });
+
+  /**
+   * POST /api/episodes/comments/:commentId/like
+   */
+  router.post('/comments/:commentId/like', requireAuth, (req, res) => {
+    const commentId = Number(req.params.commentId);
+    if (!Number.isInteger(commentId) || commentId <= 0) {
+      return res.status(400).json({ error: 'Invalid comment id' });
+    }
+
+    const comment = db
+      .prepare('SELECT id FROM episode_comments WHERE id = ?')
+      .get(commentId);
+    if (!comment) {
+      return res.status(404).json({ error: 'Comment not found' });
+    }
+
+    const existing = db
+      .prepare('SELECT 1 FROM comment_likes WHERE user_id = ? AND comment_id = ?')
+      .get(req.user.id, commentId);
+
+    let isLiked;
+    db.exec('BEGIN');
+    try {
+      if (existing) {
+        db.prepare('DELETE FROM comment_likes WHERE user_id = ? AND comment_id = ?').run(
+          req.user.id,
+          commentId,
+        );
+        db.prepare(
+          'UPDATE episode_comments SET likes_count = MAX(0, likes_count - 1) WHERE id = ?',
+        ).run(commentId);
+        isLiked = false;
+      } else {
+        db.prepare('INSERT INTO comment_likes (user_id, comment_id) VALUES (?, ?)').run(
+          req.user.id,
+          commentId,
+        );
+        db.prepare(
+          'UPDATE episode_comments SET likes_count = likes_count + 1 WHERE id = ?',
+        ).run(commentId);
+        isLiked = true;
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const updated = db
+      .prepare('SELECT likes_count FROM episode_comments WHERE id = ?')
+      .get(commentId);
+
+    res.json({
+      comment_id: commentId,
+      is_liked: isLiked,
+      likes_count: updated.likes_count,
+    });
+  });
+
+  /**
+   * DELETE /api/episodes/comments/:commentId
+   */
+  router.delete('/comments/:commentId', requireAuth, (req, res) => {
+    const commentId = Number(req.params.commentId);
+    if (!Number.isInteger(commentId) || commentId <= 0) {
+      return res.status(400).json({ error: 'Invalid comment id' });
+    }
+
+    const comment = db
+      .prepare('SELECT id, episode_id, user_id FROM episode_comments WHERE id = ?')
+      .get(commentId);
+    if (!comment) {
+      return res.status(404).json({ error: 'Comment not found' });
+    }
+
+    if (comment.user_id !== req.user.id && !isAdminUser(req.user)) {
+      return res.status(403).json({ error: 'Cannot delete another user comment' });
+    }
+
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM episode_comments WHERE id = ?').run(commentId);
+      db.prepare(
+        'UPDATE episodes SET comments_count = (SELECT COUNT(*) FROM episode_comments WHERE episode_id = ?) WHERE id = ?',
+      ).run(comment.episode_id, comment.episode_id);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    const totalCount = db
+      .prepare('SELECT comments_count FROM episodes WHERE id = ?')
+      .get(comment.episode_id).comments_count;
+
+    store?.invalidateCatalog();
+    triggerR2Sync();
+
+    res.json({
+      ok: true,
+      deleted_id: commentId,
+      episode_id: comment.episode_id,
+      totalCount,
+    });
   });
 
   return router;

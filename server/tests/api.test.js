@@ -349,6 +349,55 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   });
   assert.equal(okWebhook.status, 200);
   assert.equal((await okWebhook.json()).ok, true);
+
+  // 12. Real episode comments, nested replies, likes, and deletion
+  const postCommentRes = await fetch(
+    `${baseUrl}/api/episodes/${firstEpisodeId}/comments`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ body: 'សាច់រឿងល្អមើលណាស់!' }),
+    },
+  );
+  assert.equal(postCommentRes.status, 201);
+  const postedComment = await postCommentRes.json();
+  assert.equal(postedComment.comment.author_name, 'Pheara');
+  assert.equal(postedComment.totalCount, 1);
+
+  const postReplyRes = await fetch(
+    `${baseUrl}/api/episodes/${firstEpisodeId}/comments`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        body: 'Agreed!',
+        parent_id: postedComment.comment.id,
+      }),
+    },
+  );
+  assert.equal(postReplyRes.status, 201);
+  assert.equal((await postReplyRes.json()).totalCount, 2);
+
+  const listCommentsRes = await fetch(
+    `${baseUrl}/api/episodes/${firstEpisodeId}/comments`,
+    { headers: authHeaders },
+  );
+  const commentsPayload = await listCommentsRes.json();
+  assert.equal(commentsPayload.totalCount, 2);
+  assert.equal(commentsPayload.comments.length, 1);
+  assert.equal(commentsPayload.comments[0].replies.length, 1);
+
+  const likeCommentRes = await fetch(
+    `${baseUrl}/api/episodes/comments/${postedComment.comment.id}/like`,
+    { method: 'POST', headers: authHeaders },
+  );
+  assert.equal((await likeCommentRes.json()).likes_count, 1);
+
+  const delCommentRes = await fetch(
+    `${baseUrl}/api/episodes/comments/${postedComment.comment.id}`,
+    { method: 'DELETE', headers: authHeaders },
+  );
+  assert.equal((await delCommentRes.json()).totalCount, 0);
 });
 
 test('createRateLimiter blocks requests over limit with 429 and Retry-After', () => {

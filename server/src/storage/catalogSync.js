@@ -3,25 +3,34 @@ import { getR2JsonObject, putR2JsonObject } from './r2.js';
 export const CATALOG_SNAPSHOT_KEY = '_system/catalog-snapshot.json';
 
 /**
- * Export all dramas & episodes from SQLite into a portable JSON snapshot.
+ * Export all dramas, episodes, and public comments from SQLite into a portable JSON snapshot.
  */
 export function exportCatalogSnapshot(db) {
   const dramas = db.prepare('SELECT * FROM dramas ORDER BY id ASC').all();
   const episodes = db.prepare('SELECT * FROM episodes ORDER BY id ASC').all();
+  const comments = db
+    .prepare(
+      `SELECT id, episode_id, author_name, author_username, author_photo_url,
+              parent_id, body, likes_count, created_at
+       FROM episode_comments ORDER BY id ASC`,
+    )
+    .all();
+
   return {
-    version: 1,
+    version: 2,
     updatedAt: new Date().toISOString(),
     dramas,
     episodes,
+    comments,
   };
 }
 
 /**
- * Restore dramas & episodes from a snapshot into an empty (or target) SQLite DB.
+ * Restore dramas, episodes, and comments from a snapshot into an empty (or target) SQLite DB.
  */
 export function importCatalogSnapshot(db, snapshot) {
   if (!snapshot || !Array.isArray(snapshot.dramas) || snapshot.dramas.length === 0) {
-    return { restored: false, dramaCount: 0, episodeCount: 0 };
+    return { restored: false, dramaCount: 0, episodeCount: 0, commentCount: 0 };
   }
 
   const insertDrama = db.prepare(`
@@ -36,11 +45,19 @@ export function importCatalogSnapshot(db, snapshot) {
     INSERT OR IGNORE INTO episodes (
       id, drama_id, episode_number, title_en, title_km,
       caption_en, caption_km, video_url, stream_type,
-      thumbnail_url, duration_sec, likes_count, views_count, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      thumbnail_url, duration_sec, likes_count, views_count, comments_count, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertComment = db.prepare(`
+    INSERT OR IGNORE INTO episode_comments (
+      id, episode_id, user_id, author_name, author_username, author_photo_url,
+      parent_id, body, likes_count, created_at
+    ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const episodes = Array.isArray(snapshot.episodes) ? snapshot.episodes : [];
+  const comments = Array.isArray(snapshot.comments) ? snapshot.comments : [];
 
   db.exec('BEGIN');
   try {
@@ -80,7 +97,21 @@ export function importCatalogSnapshot(db, snapshot) {
         ep.duration_sec || 60,
         ep.likes_count ?? 0,
         ep.views_count ?? 0,
+        ep.comments_count ?? 0,
         ep.created_at || new Date().toISOString(),
+      );
+    }
+    for (const c of comments) {
+      insertComment.run(
+        c.id,
+        c.episode_id,
+        c.author_name || 'Viewer',
+        c.author_username ?? null,
+        c.author_photo_url ?? null,
+        c.parent_id ?? null,
+        c.body,
+        c.likes_count ?? 0,
+        c.created_at || new Date().toISOString(),
       );
     }
     db.exec('COMMIT');
@@ -93,6 +124,7 @@ export function importCatalogSnapshot(db, snapshot) {
     restored: true,
     dramaCount: snapshot.dramas.length,
     episodeCount: episodes.length,
+    commentCount: comments.length,
   };
 }
 

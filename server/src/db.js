@@ -70,6 +70,7 @@ export function initDatabase(dbPath) {
       duration_sec INTEGER NOT NULL DEFAULT 60,
       likes_count INTEGER NOT NULL DEFAULT 0,
       views_count INTEGER NOT NULL DEFAULT 0,
+      comments_count INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (drama_id) REFERENCES dramas(id) ON DELETE CASCADE,
       UNIQUE (drama_id, episode_number)
@@ -105,10 +106,42 @@ export function initDatabase(dbPath) {
       FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS episode_comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      episode_id INTEGER NOT NULL,
+      user_id INTEGER,
+      author_name TEXT NOT NULL,
+      author_username TEXT,
+      author_photo_url TEXT,
+      parent_id INTEGER,
+      body TEXT NOT NULL,
+      likes_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (episode_id) REFERENCES episodes(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (parent_id) REFERENCES episode_comments(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS comment_likes (
+      user_id INTEGER NOT NULL,
+      comment_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, comment_id),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (comment_id) REFERENCES episode_comments(id) ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_episodes_drama ON episodes(drama_id, episode_number);
     CREATE INDEX IF NOT EXISTS idx_dramas_genre ON dramas(genre);
     CREATE INDEX IF NOT EXISTS idx_history_user ON watch_history(user_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_comments_episode ON episode_comments(episode_id, created_at DESC);
   `);
+
+  // Safe migration for existing SQLite files missing comments_count
+  const epCols = db.prepare('PRAGMA table_info(episodes)').all();
+  if (!epCols.some((c) => c.name === 'comments_count')) {
+    db.exec('ALTER TABLE episodes ADD COLUMN comments_count INTEGER NOT NULL DEFAULT 0;');
+  }
 
   return db;
 }

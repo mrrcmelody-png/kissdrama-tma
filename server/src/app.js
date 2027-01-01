@@ -78,7 +78,7 @@ export function createApp(db, config) {
   app.use('/api/', generalLimiter);
   app.use('/api/auth', authLimiter, createAuthRouter(db, config));
   app.use('/api/dramas', createDramasRouter(db, requireAuth, store));
-  app.use('/api/episodes', createEpisodesRouter(db, requireAuth, store));
+  app.use('/api/episodes', createEpisodesRouter(db, requireAuth, store, config));
   app.use('/api/admin', adminLimiter, createAdminRouter(db, config, store));
 
   // Serve built client static files with long-lived CDN/browser cache headers

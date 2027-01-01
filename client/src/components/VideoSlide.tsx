@@ -16,6 +16,7 @@ interface VideoSlideProps {
   onLike: (item: FeedItem, forceLike?: boolean) => void;
   onToggleFavorite: (dramaId: number) => void;
   onOpenEpisodes: (dramaId: number, currentEpNumber: number) => void;
+  onOpenComments: (item: FeedItem) => void;
   onOpenDramaDetail: (dramaId: number) => void;
   onShare: (item: FeedItem) => void;
   onEnded: () => void;
@@ -34,6 +35,7 @@ export function VideoSlide({
   onLike,
   onToggleFavorite,
   onOpenEpisodes,
+  onOpenComments,
   onOpenDramaDetail,
   onShare,
   onEnded,
@@ -381,10 +383,10 @@ export function VideoSlide({
           </span>
         </button>
 
-        {/* Episodes Bubble (TikTok 3-dot Speech Bubble) */}
+        {/* Comments Bubble (TikTok 3-dot Speech Bubble) */}
         <button
           type="button"
-          onClick={() => onOpenEpisodes(item.drama_id, item.episode_number)}
+          onClick={() => onOpenComments(item)}
           className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform"
         >
           <svg
@@ -400,7 +402,7 @@ export function VideoSlide({
             <circle cx="23.8" cy="16.8" r="1.9" fill="#18181b" />
           </svg>
           <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
-            {item.episode_number}/{item.drama_total_episodes}
+            {formatCount(item.comments_count ?? 0)}
           </span>
         </button>
 

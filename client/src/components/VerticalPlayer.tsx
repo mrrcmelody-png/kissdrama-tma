@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
 import { shareShot, triggerHaptic } from '../lib/telegram';
-import type { Drama, Episode, FeedItem, Lang } from '../types';
+import type { Drama, Episode, FeedItem, Lang, User } from '../types';
+import { CommentsDrawer } from './CommentsDrawer';
 import { EpisodeDrawer } from './EpisodeDrawer';
 import { VideoSlide } from './VideoSlide';
 
@@ -15,12 +16,14 @@ interface VerticalPlayerProps {
   lang: Lang;
   autoPlayNext: boolean;
   loading: boolean;
+  currentUser: User | null;
   resumeTimeSec?: number;
   onChangeIndex: (nextIndex: number) => void;
   onToggleLike: (item: FeedItem, forceLike?: boolean) => void;
   onToggleFavorite: (dramaId: number) => void;
   onOpenDramaDetail: (dramaId: number) => void;
   onJumpToDramaEpisode: (dramaId: number, episodeNumber: number) => void;
+  onCommentCountChange: (episodeId: number, totalCount: number) => void;
   onOpenSearch: () => void;
   onOpenDiscover: () => void;
 }
@@ -31,12 +34,14 @@ export function VerticalPlayer({
   lang,
   autoPlayNext,
   loading,
+  currentUser,
   resumeTimeSec = 0,
   onChangeIndex,
   onToggleLike,
   onToggleFavorite,
   onOpenDramaDetail,
   onJumpToDramaEpisode,
+  onCommentCountChange,
   onOpenSearch,
   onOpenDiscover,
 }: VerticalPlayerProps) {
@@ -48,6 +53,7 @@ export function VerticalPlayer({
   const [drawerDrama, setDrawerDrama] = useState<Drama | null>(null);
   const [drawerEpisodes, setDrawerEpisodes] = useState<Episode[]>([]);
   const [drawerLoading, setDrawerLoading] = useState(false);
+  const [commentsEpisodeId, setCommentsEpisodeId] = useState<number | null>(null);
 
   const viewedIdsRef = useRef<Set<number>>(new Set());
   const touchStartYRef = useRef<number | null>(null);
@@ -85,7 +91,7 @@ export function VerticalPlayer({
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (drawerOpen) return;
+      if (drawerOpen || commentsEpisodeId !== null) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         goNext();
@@ -96,7 +102,7 @@ export function VerticalPlayer({
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goNext, goPrev, drawerOpen]);
+  }, [goNext, goPrev, drawerOpen, commentsEpisodeId]);
 
   function handleTouchStart(e: React.TouchEvent) {
     touchStartYRef.current = e.touches[0].clientY;
@@ -257,6 +263,7 @@ export function VerticalPlayer({
                   onLike={onToggleLike}
                   onToggleFavorite={onToggleFavorite}
                   onOpenEpisodes={(dramaId) => handleOpenEpisodes(dramaId)}
+                  onOpenComments={(ep) => setCommentsEpisodeId(ep.id)}
                   onOpenDramaDetail={onOpenDramaDetail}
                   onShare={handleShare}
                   onEnded={goNext}
@@ -291,6 +298,15 @@ export function VerticalPlayer({
           onClose={() => setDrawerOpen(false)}
         />
       )}
+
+      <CommentsDrawer
+        open={commentsEpisodeId !== null}
+        episodeId={commentsEpisodeId}
+        lang={lang}
+        currentUser={currentUser}
+        onClose={() => setCommentsEpisodeId(null)}
+        onCountChange={onCommentCountChange}
+      />
     </div>
   );
 }
