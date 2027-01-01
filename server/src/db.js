@@ -293,23 +293,23 @@ export function getAdminPublicProfile(db, config) {
     saved.username || tgAdminUser?.username || '',
   );
 
-  const fallbackTgName = tgAdminUser
-    ? `${tgAdminUser.first_name}${tgAdminUser.last_name ? ` ${tgAdminUser.last_name}` : ''}`
-    : '';
-
   const baseFollowers = Math.max(
     100_000,
     Number(saved.followers_count) || 128_400,
   );
+  const likesBase = Math.max(0, Number(saved.likes_base) || 158_000);
 
   return {
-    name: String(saved.name || fallbackTgName || 'KissDrama').trim(),
+    name: String(saved.name || 'ផួង ស្រីលីន').trim(),
     username: handle,
     photo_url: saved.photo_url || tgAdminUser?.photo_url || '/posters/admin-avatar.jpg',
     bio: String(saved.bio || 'ឆាតមកបងៗ 🌹🦋🍒').trim(),
     note: String(saved.note || 'ឆាតមកអូន 😘').trim(),
+    badge_text: String(saved.badge_text || 'ស្គាល់គ្នា').trim(),
+    chat_cta: String(saved.chat_cta || 'ឆាតមក Admin').trim(),
     followers_count: baseFollowers + (notifyRow?.cnt || 0),
-    likes_count: 158_000 + (likesRow?.total || 0),
+    likes_base: likesBase,
+    likes_count: likesBase + (likesRow?.total || 0),
     chat_url: chatUrl,
   };
 }
@@ -359,9 +359,20 @@ export function saveAdminPublicProfile(db, input) {
       typeof input.note === 'string'
         ? input.note.trim().slice(0, 40)
         : existing.note || '',
+    badge_text:
+      typeof input.badge_text === 'string'
+        ? input.badge_text.trim().slice(0, 40)
+        : existing.badge_text || '',
+    chat_cta:
+      typeof input.chat_cta === 'string'
+        ? input.chat_cta.trim().slice(0, 40)
+        : existing.chat_cta || '',
     followers_count: Number.isFinite(Number(input.followers_count))
       ? Math.max(100_000, Math.floor(Number(input.followers_count)))
       : existing.followers_count || 128_400,
+    likes_base: Number.isFinite(Number(input.likes_base))
+      ? Math.max(0, Math.floor(Number(input.likes_base)))
+      : existing.likes_base || 158_000,
   };
 
   db.prepare(

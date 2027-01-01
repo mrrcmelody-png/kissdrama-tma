@@ -28,6 +28,7 @@ interface AdminModalProps {
   open: boolean;
   lang: Lang;
   dramas: Drama[];
+  initialView?: 'list' | 'newDrama' | 'profile';
   onClose: () => void;
   onChanged: () => void;
 }
@@ -36,6 +37,7 @@ export function AdminModal({
   open,
   lang,
   dramas,
+  initialView = 'list',
   onClose,
   onChanged,
 }: AdminModalProps) {
@@ -52,12 +54,15 @@ export function AdminModal({
   const [view, setView] = useState<'list' | 'newDrama' | 'episodes' | 'profile'>('list');
 
   // Admin Public Profile
-  const [profName, setProfName] = useState('');
+  const [profName, setProfName] = useState('ផួង ស្រីលីន');
   const [profChatUrl, setProfChatUrl] = useState('https://t.me/EE_LinFaa');
-  const [profPhotoUrl, setProfPhotoUrl] = useState('');
-  const [profBio, setProfBio] = useState('');
-  const [profNote, setProfNote] = useState('');
+  const [profPhotoUrl, setProfPhotoUrl] = useState('/posters/admin-avatar.jpg');
+  const [profBio, setProfBio] = useState('ឆាតមកបងៗ 🌹🦋🍒');
+  const [profNote, setProfNote] = useState('ឆាតមកអូន 😘');
+  const [profBadgeText, setProfBadgeText] = useState('ស្គាល់គ្នា');
+  const [profChatCta, setProfChatCta] = useState('ឆាតមក Admin');
   const [profFollowers, setProfFollowers] = useState(128400);
+  const [profLikesBase, setProfLikesBase] = useState(158000);
 
   // New Drama Form
   const [titleKm, setTitleKm] = useState('');
@@ -88,6 +93,8 @@ export function AdminModal({
 
   useEffect(() => {
     if (!open) return;
+    setView(initialView);
+    setMessage(null);
     getAdminStatus(adminKey || undefined)
       .then((res) => {
         setCanManage(res.canManage);
@@ -95,21 +102,24 @@ export function AdminModal({
         setR2Configured(res.r2Configured);
         setNotifiableUsers(res.notifiableUsers || 0);
         if (res.adminProfile) {
-          setProfName(res.adminProfile.name || '');
+          setProfName(res.adminProfile.name || 'ផួង ស្រីលីន');
           setProfChatUrl(
             res.adminProfile.chat_url ||
               (res.adminProfile.username
                 ? `https://t.me/${res.adminProfile.username}`
                 : 'https://t.me/EE_LinFaa'),
           );
-          setProfPhotoUrl(res.adminProfile.photo_url || '');
-          setProfBio(res.adminProfile.bio || '');
-          setProfNote(res.adminProfile.note || '');
+          setProfPhotoUrl(res.adminProfile.photo_url || '/posters/admin-avatar.jpg');
+          setProfBio(res.adminProfile.bio || 'ឆាតមកបងៗ 🌹🦋🍒');
+          setProfNote(res.adminProfile.note || 'ឆាតមកអូន 😘');
+          setProfBadgeText(res.adminProfile.badge_text || 'ស្គាល់គ្នា');
+          setProfChatCta(res.adminProfile.chat_cta || 'ឆាតមក Admin');
           setProfFollowers(res.adminProfile.followers_count || 128400);
+          setProfLikesBase(res.adminProfile.likes_base ?? 158000);
         }
       })
       .catch(() => setCanManage(false));
-  }, [open, adminKey]);
+  }, [open, adminKey, initialView]);
 
   if (!open) return null;
 
@@ -314,16 +324,19 @@ export function AdminModal({
     try {
       await adminUpdateProfile(
         {
-          name: profName.trim(),
+          name: profName.trim() || 'ផួង ស្រីលីន',
           chat_url: profChatUrl.trim() || 'https://t.me/EE_LinFaa',
           photo_url: profPhotoUrl.trim(),
           bio: profBio.trim(),
           note: profNote.trim(),
+          badge_text: profBadgeText.trim(),
+          chat_cta: profChatCta.trim(),
           followers_count: Math.max(100_000, Number(profFollowers) || 128_400),
+          likes_base: Math.max(0, Number(profLikesBase) || 0),
         },
         adminKey || undefined,
       );
-      setMessage('Admin Profile updated!');
+      setMessage('បានរក្សាទុក! User ទាំងអស់នឹងឃើញដូចគ្នាភ្លាម។');
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update profile');
@@ -540,7 +553,7 @@ export function AdminModal({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-white/75">
-                      Thought Note
+                      Thought Note (ពពុះសារ)
                     </label>
                     <input
                       value={profNote}
@@ -549,6 +562,19 @@ export function AdminModal({
                       className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                     />
                   </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      Badge Text (ស្លាក)
+                    </label>
+                    <input
+                      value={profBadgeText}
+                      onChange={(e) => setProfBadgeText(e.target.value)}
+                      placeholder="ស្គាល់គ្នា"
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-white/75">
                       Followers (100K+)
@@ -561,6 +587,29 @@ export function AdminModal({
                       className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                     />
                   </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      Likes Base (ចំនួនចូលចិត្ត)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={profLikesBase}
+                      onChange={(e) => setProfLikesBase(Number(e.target.value))}
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-white/75">
+                    Chat Button Text (អក្សរលើប៊ូតុងឆាត)
+                  </label>
+                  <input
+                    value={profChatCta}
+                    onChange={(e) => setProfChatCta(e.target.value)}
+                    placeholder="ឆាតមក Admin"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-white/75">

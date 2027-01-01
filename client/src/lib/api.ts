@@ -240,7 +240,10 @@ export function adminUpdateProfile(
     photo_url?: string;
     bio?: string;
     note?: string;
+    badge_text?: string;
+    chat_cta?: string;
     followers_count?: number;
+    likes_base?: number;
   },
   adminKey?: string,
 ) {

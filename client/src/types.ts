@@ -20,7 +20,10 @@ export interface AdminProfile {
   photo_url: string | null;
   bio: string;
   note: string;
+  badge_text?: string;
+  chat_cta?: string;
   followers_count: number;
+  likes_base?: number;
   likes_count: number;
   chat_url: string | null;
 }

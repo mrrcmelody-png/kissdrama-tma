@@ -49,12 +49,11 @@ interface ProfileViewProps {
   onToggleAutoPlayNext: () => void;
   onRequestFollowAlerts: () => void;
   onOpenAdmin: () => void;
+  onEditAdminProfile: () => void;
   onOpenShareProfile: () => void;
   onPlayEpisode: (dramaId: number, episodeNumber?: number, resumeSec?: number) => void;
   onOpenDrama: (dramaId: number) => void;
 }
-
-const STORAGE_NOTE_KEY = 'kissdrama_user_greeting_note';
 
 export function ProfileView({
   user,
@@ -70,6 +69,7 @@ export function ProfileView({
   onToggleAutoPlayNext,
   onRequestFollowAlerts,
   onOpenAdmin,
+  onEditAdminProfile,
   onOpenShareProfile,
   onPlayEpisode,
   onOpenDrama,
@@ -79,20 +79,14 @@ export function ProfileView({
   // Default to our uploaded posts grid right away
   const [activeTab, setActiveTab] = useState<ProfileTab>('videos');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
   const [idTapCount, setIdTapCount] = useState(0);
-
-  const [userNote, setUserNote] = useState<string>(() => {
-    return localStorage.getItem(STORAGE_NOTE_KEY) || '';
-  });
-  const [draftNote, setDraftNote] = useState(userNote);
 
   const userName = user
     ? `${user.first_name}${user.last_name ? ` ${user.last_name}` : ''}`
     : 'Friend';
   const userInitial = (user?.first_name || 'U').slice(0, 1).toUpperCase();
 
-  const adminName = adminProfile?.name || 'KissDrama';
+  const adminName = adminProfile?.name || 'ផួង ស្រីលីន';
   const adminHandle = adminProfile?.username
     ? `@${adminProfile.username.replace(/^@/, '')}`
     : '@EE_LinFaa';
@@ -100,7 +94,9 @@ export function ProfileView({
     adminProfile?.chat_url || `https://t.me/${adminHandle.replace(/^@/, '')}`;
   const adminBio = adminProfile?.bio || strings.defaultBio;
   const adminPhotoUrl = adminProfile?.photo_url || '/posters/admin-avatar.jpg';
-  const bubbleNote = userNote || adminProfile?.note || 'ឆាតមកអូន 😘';
+  const bubbleNote = adminProfile?.note || 'ឆាតមកអូន 😘';
+  const badgeText = adminProfile?.badge_text || strings.intimateBadge;
+  const chatCtaText = adminProfile?.chat_cta || strings.chatAdmin;
   const adminFollowersCount = Math.max(
     100_000,
     adminProfile?.followers_count || 128_400,
@@ -129,27 +125,9 @@ export function ProfileView({
     openTelegramChatUrl(adminChatUrl);
   }
 
-  function openNoteModal() {
+  function openEditAdminProfile() {
     triggerHaptic('light');
-    if (isAdmin) {
-      onOpenAdmin();
-      return;
-    }
-    setDraftNote(userNote);
-    setEditOpen(true);
-  }
-
-  function handleSaveNote(e: React.FormEvent) {
-    e.preventDefault();
-    const clean = draftNote.trim();
-    setUserNote(clean);
-    if (clean) {
-      localStorage.setItem(STORAGE_NOTE_KEY, clean);
-    } else {
-      localStorage.removeItem(STORAGE_NOTE_KEY);
-    }
-    triggerHaptic('medium');
-    setEditOpen(false);
+    onEditAdminProfile();
   }
 
   function handleSwitchProfileTab(next: ProfileTab) {
@@ -162,14 +140,18 @@ export function ProfileView({
       <div className="mx-auto max-w-md pb-6">
         {/* Top Action Icons Row (TikTok Header) */}
         <div className="flex items-center justify-between px-4 pt-2 pb-0.5">
-          <button
-            type="button"
-            onClick={openNoteModal}
-            aria-label={strings.editProfileTitle}
-            className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-full text-black active:bg-neutral-100"
-          >
-            <Pencil className="h-[19px] w-[19px] stroke-[2.1]" />
-          </button>
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={openEditAdminProfile}
+              aria-label={strings.editProfileTitle}
+              className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-full text-black active:bg-neutral-100"
+            >
+              <Pencil className="h-[19px] w-[19px] stroke-[2.1]" />
+            </button>
+          ) : (
+            <div className="h-9 w-9" />
+          )}
 
           <div className="flex items-center gap-3.5">
             <button
@@ -234,7 +216,7 @@ export function ProfileView({
               <span className="inline-flex items-center gap-1 rounded-full bg-[#FE2C55]/10 px-2 py-0.5 text-[11px] font-bold text-[#FE2C55]">
                 <Heart className="h-2.5 w-2.5 fill-[#FE2C55] text-[#FE2C55]" />
                 <span>
-                  {strings.intimateBadge} • {userName}
+                  {badgeText} • {userName}
                 </span>
               </span>
             </div>
@@ -312,7 +294,7 @@ export function ProfileView({
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#FE2C55] px-4 py-2 text-[13px] font-bold text-white shadow-sm active:scale-[0.98]"
           >
             <MessageCircle className="h-4 w-4 fill-white" />
-            <span>{strings.chatAdmin}</span>
+            <span>{chatCtaText}</span>
           </button>
 
           {user?.can_notify ? (
@@ -510,47 +492,6 @@ export function ProfileView({
           </>
         )}
       </div>
-
-      {/* Edit Note Modal (for viewers to customize their greeting note) */}
-      {editOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 sm:items-center"
-          onClick={() => setEditOpen(false)}
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleSaveNote}
-            className="w-full max-w-md rounded-t-2xl bg-white p-5 text-black shadow-2xl sm:rounded-2xl"
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-extrabold">{strings.statusNoteLabel}</h2>
-              <button
-                type="button"
-                onClick={() => setEditOpen(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-100 text-neutral-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <input
-              type="text"
-              maxLength={32}
-              value={draftNote}
-              onChange={(e) => setDraftNote(e.target.value)}
-              placeholder={adminProfile?.note || 'ឆាតមកអូន 😘'}
-              className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm font-medium text-black outline-none focus:border-black"
-            />
-
-            <button
-              type="submit"
-              className="mt-4 w-full rounded-xl bg-[#FE2C55] py-3 text-sm font-bold text-white active:scale-[0.99]"
-            >
-              {strings.saveChanges}
-            </button>
-          </form>
-        </div>
-      )}
 
       {/* TikTok-style Hamburger Settings & Privacy Bottom Sheet */}
       {settingsOpen && (

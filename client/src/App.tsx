@@ -114,6 +114,7 @@ export function App() {
 
   const [detailDramaId, setDetailDramaId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminInitialView, setAdminInitialView] = useState<'list' | 'newDrama' | 'profile'>('list');
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(() =>
     readCachedJson<AdminProfile | null>(ADMIN_PROFILE_CACHE_KEY, null),
@@ -560,7 +561,14 @@ export function App() {
               onChangeLang={setLang}
               onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
               onRequestFollowAlerts={handleEnableFollowAlerts}
-              onOpenAdmin={() => setAdminOpen(true)}
+              onOpenAdmin={() => {
+                setAdminInitialView('list');
+                setAdminOpen(true);
+              }}
+              onEditAdminProfile={() => {
+                setAdminInitialView('profile');
+                setAdminOpen(true);
+              }}
               onOpenShareProfile={() => {
                 const first = feed[0];
                 if (first) {
@@ -614,6 +622,7 @@ export function App() {
             onClick={() => {
               triggerHaptic('medium');
               if (isAdmin) {
+                setAdminInitialView('list');
                 setAdminOpen(true);
               } else {
                 setSearchOpen(true);
@@ -695,6 +704,7 @@ export function App() {
             open={adminOpen}
             lang={lang}
             dramas={allDramas}
+            initialView={adminInitialView}
             onClose={() => {
               setAdminOpen(false);
               refreshAdminAccess();
