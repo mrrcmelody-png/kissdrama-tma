@@ -262,12 +262,12 @@ export function ProfileView({
             </button>
 
             <div className="relative flex items-center">
-              {/* Admin Circular Avatar */}
+              {/* Admin Circular Avatar with chat & online indicators attached to Admin */}
               <button
                 type="button"
                 onClick={handleChatAdmin}
                 aria-label={strings.chatAdmin}
-                className="relative z-10 h-[76px] w-[76px] shrink-0 overflow-hidden rounded-full bg-gradient-to-br from-[#FE2C55] via-[#ff6b81] to-[#20D5EC] p-[2.5px] shadow-md active:scale-95"
+                className="relative z-10 h-[76px] w-[76px] shrink-0 rounded-full bg-gradient-to-br from-[#FE2C55] via-[#ff6b81] to-[#20D5EC] p-[2.5px] shadow-md active:scale-95"
               >
                 <span className="block h-full w-full overflow-hidden rounded-full bg-white ring-[1.5px] ring-white">
                   <img
@@ -276,9 +276,13 @@ export function ProfileView({
                     className="h-full w-full object-cover"
                   />
                 </span>
+                <span className="absolute top-0.5 left-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white" />
+                <span className="absolute -bottom-0.5 left-0 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-[#FE2C55] text-white shadow ring-2 ring-white">
+                  <MessageCircle className="h-3.5 w-3.5 fill-white" />
+                </span>
               </button>
 
-              {/* User Circular Avatar intimately overlapping Admin's avatar */}
+              {/* User Circular Avatar cleanly overlapping on the right (no icon badge on User) */}
               <div className="relative z-10 -ml-4 mt-6 h-[48px] w-[48px] shrink-0 overflow-hidden rounded-full bg-neutral-100 ring-[3px] ring-white shadow-md">
                 {user?.photo_url ? (
                   <img
@@ -296,16 +300,6 @@ export function ProfileView({
                   </div>
                 )}
               </div>
-
-              {/* Small connecting pink chat badge bridging both avatars */}
-              <button
-                type="button"
-                onClick={handleChatAdmin}
-                aria-label={strings.chatAdmin}
-                className="absolute right-7 bottom-0 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-[#FE2C55] text-white shadow ring-2 ring-white active:scale-90"
-              >
-                <MessageCircle className="h-3.5 w-3.5 fill-white" />
-              </button>
             </div>
           </div>
         </div>
