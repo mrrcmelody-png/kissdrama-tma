@@ -170,10 +170,10 @@ export function DiscoverView({
   }
 
   return (
-    <div className="h-full overflow-y-auto bg-white pb-6 text-black no-scrollbar safe-top">
-      <div className="mx-auto max-w-md">
-        {/* Top TikTok Search Bar */}
-        <div className="sticky top-0 z-20 bg-white pt-1.5">
+    <div className="flex h-full flex-col bg-white text-black">
+      {/* Fixed Top TikTok Search Bar & Tabs (solid white behind status bar, never overlapped by scroll) */}
+      <div className="z-20 shrink-0 bg-white safe-top">
+        <div className="mx-auto max-w-md pt-1">
           <div className="flex items-center gap-2 px-3 pb-2">
             <button
               type="button"
@@ -274,7 +274,11 @@ export function DiscoverView({
             </div>
           </div>
         </div>
+      </div>
 
+      {/* Scrollable Feed Body */}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-6 no-scrollbar">
+        <div className="mx-auto max-w-md">
         {/* Featured Admin Creator Banner Row (matching TikTok Search Profile row) */}
         <div className="flex items-center justify-between gap-3 px-3.5 py-3">
           <button
@@ -453,6 +457,7 @@ export function DiscoverView({
             })}
           </div>
         )}
+        </div>
       </div>
     </div>
   );
