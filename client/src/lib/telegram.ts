@@ -15,6 +15,7 @@ interface TelegramWebApp {
   version?: string;
   ready: () => void;
   expand: () => void;
+  disableVerticalSwipes?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
@@ -63,8 +64,9 @@ export function initTelegramWebApp(): {
   try {
     tg.ready();
     tg.expand();
-    tg.setHeaderColor?.('#09090d');
-    tg.setBackgroundColor?.('#09090d');
+    tg.disableVerticalSwipes?.();
+    tg.setHeaderColor?.('#000000');
+    tg.setBackgroundColor?.('#000000');
   } catch {
     // Ignore non-critical Telegram WebApp styling errors on older clients
   }

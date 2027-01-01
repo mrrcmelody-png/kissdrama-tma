@@ -57,7 +57,10 @@ export function VerticalPlayer({
 
   const viewedIdsRef = useRef<Set<number>>(new Set());
   const touchStartYRef = useRef<number | null>(null);
+  const touchStartTimeRef = useRef<number>(0);
   const wheelLockRef = useRef<number>(0);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
 
   const visibleFeed =
     feedMode === 'following'
@@ -105,16 +108,43 @@ export function VerticalPlayer({
   }, [goNext, goPrev, drawerOpen, commentsEpisodeId]);
 
   function handleTouchStart(e: React.TouchEvent) {
+    if (drawerOpen || commentsEpisodeId !== null) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.tagName === 'INPUT') return;
     touchStartYRef.current = e.touches[0].clientY;
+    touchStartTimeRef.current = Date.now();
+    setIsDragging(true);
+    setDragOffsetY(0);
+  }
+
+  function handleTouchMove(e: React.TouchEvent) {
+    if (touchStartYRef.current === null) return;
+    const rawDelta = e.touches[0].clientY - touchStartYRef.current;
+    // Rubber-band damping at top/bottom bounds
+    const atTop = safeIndex === 0 && rawDelta > 0;
+    const atBottom = safeIndex >= visibleFeed.length - 1 && rawDelta < 0;
+    setDragOffsetY(atTop || atBottom ? rawDelta * 0.28 : rawDelta);
   }
 
   function handleTouchEnd(e: React.TouchEvent) {
     if (touchStartYRef.current === null) return;
     const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
+    const elapsed = Date.now() - touchStartTimeRef.current;
     touchStartYRef.current = null;
-    if (Math.abs(deltaY) < 48) return;
+    setIsDragging(false);
+    setDragOffsetY(0);
+
+    const isSwipe =
+      Math.abs(deltaY) >= 48 || (Math.abs(deltaY) >= 24 && elapsed < 220);
+    if (!isSwipe) return;
     if (deltaY > 0) goNext();
     else goPrev();
+  }
+
+  function handleTouchCancel() {
+    touchStartYRef.current = null;
+    setIsDragging(false);
+    setDragOffsetY(0);
   }
 
   function handleWheel(e: React.WheelEvent) {
@@ -162,9 +192,11 @@ export function VerticalPlayer({
   return (
     <div
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
       onWheel={handleWheel}
-      className="relative h-full w-full overflow-hidden bg-black"
+      className="relative h-full w-full touch-none overflow-hidden bg-black"
     >
       {/* TikTok-style Top Tab Bar: Discover | Following | For You + Search */}
       <div className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3 pb-2 safe-top">
@@ -241,8 +273,12 @@ export function VerticalPlayer({
         </div>
       ) : (
         <div
-          className="h-full w-full transition-transform duration-300 ease-out"
-          style={{ transform: `translateY(-${safeIndex * 100}%)` }}
+          className={`h-full w-full ${
+            isDragging ? '' : 'transition-transform duration-300 ease-out'
+          }`}
+          style={{
+            transform: `translateY(calc(-${safeIndex * 100}% + ${dragOffsetY}px))`,
+          }}
         >
           {visibleFeed.map((item, idx) => {
             const isActive = idx === safeIndex;
