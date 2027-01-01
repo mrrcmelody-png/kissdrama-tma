@@ -202,6 +202,31 @@ export function AdminModal({
     }
   }
 
+  async function compressImageToDataUrl(file: File): Promise<string> {
+    const imgUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = imgUrl;
+      });
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas unavailable');
+      const minSide = Math.min(img.width, img.height);
+      const sx = (img.width - minSide) / 2;
+      const sy = (img.height - minSide) / 2;
+      ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+      return canvas.toDataURL('image/jpeg', 0.85);
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+    }
+  }
+
   async function handleR2Upload(
     file: File | undefined,
     folder: 'posters' | 'videos' | 'adminPhoto',
@@ -211,6 +236,12 @@ export function AdminModal({
     setUploadPct(0);
     setMessage(null);
     try {
+      if (folder === 'adminPhoto' && !r2Configured) {
+        const dataUrl = await compressImageToDataUrl(file);
+        setProfPhotoUrl(dataUrl);
+        setMessage('Photo ready! Click Save Admin Profile to apply.');
+        return;
+      }
       const r2Folder = folder === 'videos' ? 'videos' : 'posters';
       const publicUrl = await uploadFileDirectToR2(
         file,
@@ -223,7 +254,7 @@ export function AdminModal({
         setMessage('Poster uploaded to Cloudflare R2!');
       } else if (folder === 'adminPhoto') {
         setProfPhotoUrl(publicUrl);
-        setMessage('Admin photo uploaded to Cloudflare R2!');
+        setMessage('Admin photo uploaded to Cloudflare R2! Click Save Admin Profile.');
       } else {
         setEpVideoUrl(publicUrl);
         setMessage('Video uploaded to Cloudflare R2!');
@@ -388,6 +419,33 @@ export function AdminModal({
                 onSubmit={handleSaveAdminProfile}
                 className="space-y-3 rounded-2xl bg-[#16161a] p-3.5 ring-1 ring-white/10"
               >
+                <div className="flex items-center gap-3 rounded-xl bg-black/40 p-2.5">
+                  <img
+                    src={profPhotoUrl || '/posters/admin-avatar.jpg'}
+                    alt="Admin Avatar"
+                    className="h-14 w-14 shrink-0 rounded-full object-cover ring-2 ring-[#FE2C55]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-white">រូបភាព Admin Profile</p>
+                    <p className="text-[10px] text-white/55">
+                      ចុច Choose Photo ដើម្បីប្ដូររូបថ្មីភ្លាមៗ
+                    </p>
+                    <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded-full bg-[#FE2C55] px-3 py-1 text-[11px] font-bold text-white active:scale-95">
+                      <Upload className="h-3 w-3" />
+                      <span>ប្ដូររូបភាព (Choose Photo)</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={busy}
+                        onChange={(e) => {
+                          handleR2Upload(e.target.files?.[0], 'adminPhoto');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-white/75">
                     Admin Display Name

@@ -19,6 +19,16 @@ function isSafeMediaUrl(url) {
   );
 }
 
+function isSafeProfilePhotoUrl(url) {
+  if (isSafeMediaUrl(url)) return true;
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return (
+    trimmed.length <= 200_000 &&
+    /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+  );
+}
+
 function makeSlug(title) {
   const base = title
     .toLowerCase()
@@ -126,7 +136,7 @@ export function createAdminRouter(db, config, store = null) {
 
   router.put('/profile', requireAdmin, (req, res) => {
     const body = req.body || {};
-    if (body.photo_url && !isSafeMediaUrl(String(body.photo_url))) {
+    if (body.photo_url && !isSafeProfilePhotoUrl(String(body.photo_url))) {
       return res.status(400).json({ error: 'Valid photo_url required' });
     }
     if (

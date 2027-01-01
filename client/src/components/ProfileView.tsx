@@ -16,6 +16,7 @@ import {
   QrCode,
   ShieldCheck,
   Sparkles,
+  User as UserIcon,
   UserPlus,
   X,
   Zap,
@@ -98,6 +99,7 @@ export function ProfileView({
   const adminChatUrl =
     adminProfile?.chat_url || `https://t.me/${adminHandle.replace(/^@/, '')}`;
   const adminBio = adminProfile?.bio || strings.defaultBio;
+  const adminPhotoUrl = adminProfile?.photo_url || '/posters/admin-avatar.jpg';
   const bubbleNote = userNote || adminProfile?.note || 'ឆាតមកអូន 😘';
   const adminFollowersCount = Math.max(
     100_000,
@@ -265,25 +267,19 @@ export function ProfileView({
                 type="button"
                 onClick={handleChatAdmin}
                 aria-label={strings.chatAdmin}
-                className="relative z-10 h-[72px] w-[72px] shrink-0 overflow-hidden rounded-full bg-gradient-to-br from-[#FE2C55] via-[#ff6b81] to-[#20D5EC] p-[2.5px] shadow-md active:scale-95"
+                className="relative z-10 h-[76px] w-[76px] shrink-0 overflow-hidden rounded-full bg-gradient-to-br from-[#FE2C55] via-[#ff6b81] to-[#20D5EC] p-[2.5px] shadow-md active:scale-95"
               >
                 <span className="block h-full w-full overflow-hidden rounded-full bg-white ring-[1.5px] ring-white">
-                  {adminProfile?.photo_url ? (
-                    <img
-                      src={adminProfile.photo_url}
-                      alt={adminName}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#FE2C55] to-[#ff758f] text-2xl font-black text-white">
-                      {adminName.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
+                  <img
+                    src={adminPhotoUrl}
+                    alt={adminName}
+                    className="h-full w-full object-cover"
+                  />
                 </span>
               </button>
 
               {/* User Circular Avatar intimately overlapping Admin's avatar */}
-              <div className="relative z-10 -ml-5 mt-5 h-[54px] w-[54px] shrink-0 overflow-hidden rounded-full bg-neutral-100 ring-[3px] ring-white shadow-md">
+              <div className="relative z-10 -ml-4 mt-6 h-[48px] w-[48px] shrink-0 overflow-hidden rounded-full bg-neutral-100 ring-[3px] ring-white shadow-md">
                 {user?.photo_url ? (
                   <img
                     src={user.photo_url}
@@ -291,18 +287,22 @@ export function ProfileView({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#20D5EC] to-[#3b82f6] text-lg font-black text-white">
-                    {userInitial}
+                  <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-neutral-700 to-neutral-900 text-sm font-black text-white">
+                    {user?.first_name ? (
+                      userInitial
+                    ) : (
+                      <UserIcon className="h-5 w-5 text-white/90" />
+                    )}
                   </div>
                 )}
               </div>
 
-              {/* Small connecting pink heart-chat badge bridging both avatars */}
+              {/* Small connecting pink chat badge bridging both avatars */}
               <button
                 type="button"
                 onClick={handleChatAdmin}
                 aria-label={strings.chatAdmin}
-                className="absolute right-8 bottom-0 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-[#FE2C55] text-white shadow ring-2 ring-white active:scale-90"
+                className="absolute right-7 bottom-0 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-[#FE2C55] text-white shadow ring-2 ring-white active:scale-90"
               >
                 <MessageCircle className="h-3.5 w-3.5 fill-white" />
               </button>

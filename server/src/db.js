@@ -286,7 +286,7 @@ export function getAdminPublicProfile(db, config) {
   return {
     name: String(saved.name || fallbackTgName || 'KissDrama').trim(),
     username: handle,
-    photo_url: saved.photo_url || tgAdminUser?.photo_url || null,
+    photo_url: saved.photo_url || tgAdminUser?.photo_url || '/posters/admin-avatar.jpg',
     bio: String(saved.bio || 'ឆាតមកបងៗ 🌹🦋🍒').trim(),
     note: String(saved.note || 'ឆាតមកអូន 😘').trim(),
     followers_count: baseFollowers + (notifyRow?.cnt || 0),
@@ -330,7 +330,7 @@ export function saveAdminPublicProfile(db, input) {
     chat_url: rawChatUrl ? parsed.chatUrl : hasChatUrlInput ? '' : existing.chat_url || '',
     photo_url:
       typeof input.photo_url === 'string'
-        ? input.photo_url.trim().slice(0, 500)
+        ? input.photo_url.trim().slice(0, 200_000)
         : existing.photo_url || '',
     bio:
       typeof input.bio === 'string'
