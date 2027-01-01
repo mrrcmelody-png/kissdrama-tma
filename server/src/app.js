@@ -3,16 +3,36 @@ import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { extractBearerToken, verifySessionToken } from './auth/telegramAuth.js';
+import { createRuntimeStore } from './cache/store.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createBotWebhookRouter } from './routes/botWebhook.js';
 import { createDramasRouter } from './routes/dramas.js';
 import { createEpisodesRouter } from './routes/episodes.js';
 
 export function createApp(db, config) {
   const app = express();
+  const store = createRuntimeStore(db);
+  store.startFlushTimer();
 
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
   app.use(cors());
   app.use(express.json({ limit: '1mb' }));
+
+  const generalLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: Number(config.rateLimitMax) || 180,
+  });
+  const authLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: Number(config.authRateLimitMax) || 60,
+  });
+  const adminLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: Number(config.adminRateLimitMax) || 40,
+  });
 
   // Attach req.user if valid Bearer session token is present
   app.use((req, _res, next) => {
@@ -44,21 +64,51 @@ export function createApp(db, config) {
     res.json({
       status: 'ok',
       service: 'kissdrama-api',
+      uptimeSec: Math.round(process.uptime()),
       devAuthEnabled: config.allowDevAuth,
       telegramConfigured: Boolean(config.botToken),
+      botMode: config.botMode || 'off',
+      cache: store.stats(),
     });
   });
 
-  app.use('/api/auth', createAuthRouter(db, config));
-  app.use('/api/dramas', createDramasRouter(db, requireAuth));
-  app.use('/api/episodes', createEpisodesRouter(db, requireAuth));
-  app.use('/api/admin', createAdminRouter(db, config));
+  // Bot webhook is verified by X-Telegram-Bot-Api-Secret-Token
+  app.use('/api/bot', createBotWebhookRouter(config));
 
-  // Serve built client static files in production (if client/dist exists)
+  app.use('/api/', generalLimiter);
+  app.use('/api/auth', authLimiter, createAuthRouter(db, config));
+  app.use('/api/dramas', createDramasRouter(db, requireAuth, store));
+  app.use('/api/episodes', createEpisodesRouter(db, requireAuth, store));
+  app.use('/api/admin', adminLimiter, createAdminRouter(db, config, store));
+
+  // Serve built client static files with long-lived CDN/browser cache headers
   if (config.clientDistDir && fs.existsSync(config.clientDistDir)) {
-    app.use(express.static(config.clientDistDir));
+    app.use(
+      '/assets',
+      express.static(path.join(config.clientDistDir, 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+      }),
+    );
+    app.use(
+      '/posters',
+      express.static(path.join(config.clientDistDir, 'posters'), {
+        maxAge: '1d',
+      }),
+    );
+    app.use(
+      express.static(config.clientDistDir, {
+        maxAge: '1h',
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
       return res.sendFile(path.join(config.clientDistDir, 'index.html'));
     });
   }
@@ -69,5 +119,6 @@ export function createApp(db, config) {
     res.status(500).json({ error: 'Internal server error' });
   });
 
+  app.locals.store = store;
   return app;
 }

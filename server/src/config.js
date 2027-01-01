@@ -21,18 +21,39 @@ const isProd = nodeEnv === 'production';
 // Ephemeral fallback secret for local dev only; never reused across prod restarts
 const fallbackSecret = crypto.randomBytes(32).toString('hex');
 
+function resolveBotMode() {
+  const explicit = (process.env.BOT_MODE || '').trim().toLowerCase();
+  if (explicit === 'webhook' || explicit === 'polling' || explicit === 'off') {
+    return explicit;
+  }
+  return process.env.ENABLE_BOT_POLLING === 'true' ? 'polling' : 'off';
+}
+
 export function loadConfig() {
+  const botToken = (process.env.BOT_TOKEN || '').trim();
+  const authSecret = (process.env.AUTH_SECRET || '').trim() || fallbackSecret;
+  const derivedWebhookSecret = botToken
+    ? crypto
+        .createHmac('sha256', authSecret)
+        .update(`tg-webhook:${botToken}`)
+        .digest('hex')
+        .slice(0, 48)
+    : '';
+
   return {
     port: Number(process.env.PORT) || 4000,
     nodeEnv,
     isProd,
-    botToken: (process.env.BOT_TOKEN || '').trim(),
+    botToken,
     webAppUrl: (
       process.env.WEBAPP_URL ||
       process.env.RENDER_EXTERNAL_URL ||
       ''
     ).trim(),
-    authSecret: (process.env.AUTH_SECRET || '').trim() || fallbackSecret,
+    authSecret,
+    botMode: resolveBotMode(),
+    botWebhookSecret:
+      (process.env.BOT_WEBHOOK_SECRET || '').trim() || derivedWebhookSecret,
     adminKey: (process.env.ADMIN_KEY || '').trim(),
     adminTelegramIds: (process.env.ADMIN_TELEGRAM_IDS || '')
       .split(',')

@@ -29,7 +29,7 @@ function constantTimeMatch(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-export function createAdminRouter(db, config) {
+export function createAdminRouter(db, config, store = null) {
   const router = express.Router();
 
   function isAuthorized(req) {
@@ -114,6 +114,7 @@ export function createAdminRouter(db, config) {
     const created = db
       .prepare('SELECT * FROM dramas WHERE id = ?')
       .get(Number(info.lastInsertRowid));
+    store?.invalidateCatalog();
     return res.status(201).json({
       drama: {
         ...created,
@@ -134,6 +135,7 @@ export function createAdminRouter(db, config) {
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Drama not found' });
     }
+    store?.invalidateCatalog();
     return res.json({ ok: true, deleted_id: dramaId });
   });
 
@@ -202,6 +204,7 @@ export function createAdminRouter(db, config) {
       const episode = db
         .prepare('SELECT * FROM episodes WHERE id = ?')
         .get(Number(info.lastInsertRowid));
+      store?.invalidateCatalog();
       return res.status(201).json({ episode });
     } catch (err) {
       db.exec('ROLLBACK');
@@ -238,6 +241,7 @@ export function createAdminRouter(db, config) {
       throw err;
     }
 
+    store?.invalidateCatalog();
     return res.json({ ok: true, deleted_id: episodeId });
   });
 

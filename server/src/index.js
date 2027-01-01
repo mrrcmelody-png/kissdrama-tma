@@ -1,5 +1,8 @@
 import { createApp } from './app.js';
-import { startTelegramBotPoller } from './bot/telegramBot.js';
+import {
+  registerTelegramWebhook,
+  startTelegramBotPoller,
+} from './bot/telegramBot.js';
 import { loadConfig } from './config.js';
 import { initDatabase } from './db.js';
 import { seedDatabase } from './seed.js';
@@ -17,7 +20,15 @@ const server = app.listen(config.port, () => {
 });
 
 let botPoller = null;
-if (config.enableBotPolling) {
+if (config.botMode === 'webhook') {
+  registerTelegramWebhook({
+    botToken: config.botToken,
+    webAppUrl: config.webAppUrl,
+    secretToken: config.botWebhookSecret,
+  }).catch((err) => {
+    console.error('[bot] webhook registration failed:', err.message);
+  });
+} else if (config.botMode === 'polling') {
   botPoller = startTelegramBotPoller({
     botToken: config.botToken,
     webAppUrl: config.webAppUrl,
@@ -26,6 +37,7 @@ if (config.enableBotPolling) {
 
 function shutdown() {
   botPoller?.stop();
+  app.locals.store?.stop();
   server.close(() => {
     db.close();
     process.exit(0);

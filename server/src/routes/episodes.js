@@ -1,17 +1,53 @@
 import express from 'express';
 
-export function createEpisodesRouter(db, requireAuth) {
+export function createEpisodesRouter(db, requireAuth, store = null) {
   const router = express.Router();
 
   /**
    * GET /api/episodes/feed?dramaId=&episodeNumber=
-   * Returns ordered vertical shots feed.
-   * - If dramaId is provided: returns all episodes of that drama (starting or ordered cleanly)
-   *   plus remaining trending shots from other dramas so continuous swiping never runs dry.
-   * - Otherwise: returns engaging Episode 1 hooks + trending shots across dramas.
+   * Returns ordered vertical shots feed (cached base query + per-user flags).
    */
   router.get('/feed', (req, res) => {
     const dramaId = req.query.dramaId ? Number(req.query.dramaId) : null;
+    const validDramaId = dramaId && Number.isInteger(dramaId) ? dramaId : null;
+    const cacheKey = `feed:${validDramaId || 'all'}`;
+
+    const loadFeedRows = () => {
+      const baseQuery = `
+        SELECT
+          e.*,
+          d.slug AS drama_slug,
+          d.title_en AS drama_title_en,
+          d.title_km AS drama_title_km,
+          d.genre AS drama_genre,
+          d.poster_url AS drama_poster_url,
+          d.total_episodes AS drama_total_episodes
+        FROM episodes e
+        INNER JOIN dramas d ON d.id = e.drama_id
+      `;
+
+      if (validDramaId) {
+        const targetRows = db
+          .prepare(`${baseQuery} WHERE e.drama_id = ? ORDER BY e.episode_number ASC`)
+          .all(validDramaId);
+        const otherRows = db
+          .prepare(
+            `${baseQuery} WHERE e.drama_id != ? AND e.episode_number = 1 ORDER BY d.is_hot DESC, e.views_count DESC`,
+          )
+          .all(validDramaId);
+        return [...targetRows, ...otherRows];
+      }
+
+      return db
+        .prepare(
+          `${baseQuery} ORDER BY CASE WHEN e.episode_number = 1 THEN 0 ELSE 1 END, d.is_featured DESC, d.is_hot DESC, e.drama_id ASC, e.episode_number ASC`,
+        )
+        .all();
+    };
+
+    const rows = store
+      ? store.getCached(cacheKey, loadFeedRows)
+      : loadFeedRows();
 
     const likedSet = new Set();
     const favoriteSet = new Set();
@@ -26,38 +62,6 @@ export function createEpisodesRouter(db, requireAuth) {
         .all(req.user.id)) {
         favoriteSet.add(row.drama_id);
       }
-    }
-
-    const baseQuery = `
-      SELECT
-        e.*,
-        d.slug AS drama_slug,
-        d.title_en AS drama_title_en,
-        d.title_km AS drama_title_km,
-        d.genre AS drama_genre,
-        d.poster_url AS drama_poster_url,
-        d.total_episodes AS drama_total_episodes
-      FROM episodes e
-      INNER JOIN dramas d ON d.id = e.drama_id
-    `;
-
-    let rows;
-    if (dramaId && Number.isInteger(dramaId)) {
-      const targetRows = db
-        .prepare(`${baseQuery} WHERE e.drama_id = ? ORDER BY e.episode_number ASC`)
-        .all(dramaId);
-      const otherRows = db
-        .prepare(
-          `${baseQuery} WHERE e.drama_id != ? AND e.episode_number = 1 ORDER BY d.is_hot DESC, e.views_count DESC`,
-        )
-        .all(dramaId);
-      rows = [...targetRows, ...otherRows];
-    } else {
-      rows = db
-        .prepare(
-          `${baseQuery} ORDER BY CASE WHEN e.episode_number = 1 THEN 0 ELSE 1 END, d.is_featured DESC, d.is_hot DESC, e.drama_id ASC, e.episode_number ASC`,
-        )
-        .all();
     }
 
     const feed = rows.map((row) => ({
@@ -137,7 +141,7 @@ export function createEpisodesRouter(db, requireAuth) {
 
   /**
    * POST /api/episodes/:id/view
-   * Increments view counters for episode & drama.
+   * Buffers view increments in RAM and flushes in batches when store is present.
    */
   router.post('/:id/view', (req, res) => {
     const episodeId = Number(req.params.id);
@@ -145,9 +149,19 @@ export function createEpisodesRouter(db, requireAuth) {
       return res.status(400).json({ error: 'Invalid episode id' });
     }
 
-    const ep = db.prepare('SELECT id, drama_id FROM episodes WHERE id = ?').get(episodeId);
+    const ep = db
+      .prepare('SELECT id, drama_id, views_count FROM episodes WHERE id = ?')
+      .get(episodeId);
     if (!ep) {
       return res.status(404).json({ error: 'Episode not found' });
+    }
+
+    if (store) {
+      const pending = store.queueEpisodeView(episodeId, ep.drama_id);
+      return res.json({
+        episode_id: episodeId,
+        views_count: ep.views_count + pending,
+      });
     }
 
     db.prepare('UPDATE episodes SET views_count = views_count + 1 WHERE id = ?').run(

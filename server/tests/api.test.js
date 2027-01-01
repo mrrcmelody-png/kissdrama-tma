@@ -7,7 +7,9 @@ import {
   verifySessionToken,
   verifyTelegramInitData,
 } from '../src/auth/telegramAuth.js';
+import { createRuntimeStore } from '../src/cache/store.js';
 import { initDatabase } from '../src/db.js';
+import { createRateLimiter } from '../src/middleware/rateLimit.js';
 import { seedDatabase } from '../src/seed.js';
 
 const TEST_BOT_TOKEN = '123456789:TEST_BOT_TOKEN_FOR_UNIT_TESTS';
@@ -73,6 +75,9 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   const app = createApp(db, {
     botToken: TEST_BOT_TOKEN,
     authSecret: TEST_AUTH_SECRET,
+    botMode: 'webhook',
+    botWebhookSecret: 'test-webhook-secret-token',
+    webAppUrl: 'https://kissdrama.example',
     adminKey: 'test-admin-secret',
     adminTelegramIds: [],
     allowDevAuth: false,
@@ -84,6 +89,7 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   });
 
   t.after(() => {
+    app.locals.store?.stop();
     server.close();
     db.close();
   });
@@ -249,4 +255,117 @@ test('KissDrama REST API end-to-end flow', async (t) => {
     headers: adminHeaders,
   });
   assert.equal(delDramaRes.status, 200);
+
+  // 10. Buffered view counter increments fast & flushes cleanly to SQLite
+  const beforeEp = db
+    .prepare('SELECT views_count FROM episodes WHERE id = ?')
+    .get(firstEpisodeId);
+  const viewRes = await fetch(`${baseUrl}/api/episodes/${firstEpisodeId}/view`, {
+    method: 'POST',
+  });
+  assert.equal(viewRes.status, 200);
+  const viewJson = await viewRes.json();
+  assert.equal(viewJson.views_count, beforeEp.views_count + 1);
+
+  const flushRes = app.locals.store.flushViews();
+  assert.equal(flushRes.episodesFlushed, 1);
+  const afterEp = db
+    .prepare('SELECT views_count FROM episodes WHERE id = ?')
+    .get(firstEpisodeId);
+  assert.equal(afterEp.views_count, beforeEp.views_count + 1);
+
+  // 11. Telegram Bot webhook rejects wrong secret and accepts valid secret
+  const badWebhook = await fetch(`${baseUrl}/api/bot/webhook`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Telegram-Bot-Api-Secret-Token': 'wrong-secret',
+    },
+    body: JSON.stringify({ update_id: 1 }),
+  });
+  assert.equal(badWebhook.status, 401);
+
+  const okWebhook = await fetch(`${baseUrl}/api/bot/webhook`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Telegram-Bot-Api-Secret-Token': 'test-webhook-secret-token',
+    },
+    body: JSON.stringify({ update_id: 2 }),
+  });
+  assert.equal(okWebhook.status, 200);
+  assert.equal((await okWebhook.json()).ok, true);
+});
+
+test('createRateLimiter blocks requests over limit with 429 and Retry-After', () => {
+  const limiter = createRateLimiter({ windowMs: 60_000, max: 2 });
+  const makeRes = () => {
+    const headers = {};
+    let statusCode = 200;
+    let body = null;
+    return {
+      setHeader(k, v) {
+        headers[k] = v;
+      },
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(payload) {
+        body = payload;
+        return this;
+      },
+      get statusCode() {
+        return statusCode;
+      },
+      get body() {
+        return body;
+      },
+      headers,
+    };
+  };
+
+  let nextCalls = 0;
+  const req = { ip: '10.0.0.1' };
+  limiter(req, makeRes(), () => {
+    nextCalls += 1;
+  });
+  limiter(req, makeRes(), () => {
+    nextCalls += 1;
+  });
+  const blockedRes = makeRes();
+  limiter(req, blockedRes, () => {
+    nextCalls += 1;
+  });
+
+  assert.equal(nextCalls, 2);
+  assert.equal(blockedRes.statusCode, 429);
+  assert.ok(Number(blockedRes.headers['Retry-After']) >= 1);
+});
+
+test('createRuntimeStore caches and invalidates catalog queries', () => {
+  const db = initDatabase(':memory:');
+  const store = createRuntimeStore(db, { catalogTtlMs: 5000 });
+  let hits = 0;
+  const first = store.getCached('k', () => {
+    hits += 1;
+    return [1, 2, 3];
+  });
+  const second = store.getCached('k', () => {
+    hits += 1;
+    return [4, 5, 6];
+  });
+  assert.deepEqual(first, [1, 2, 3]);
+  assert.deepEqual(second, [1, 2, 3]);
+  assert.equal(hits, 1);
+
+  store.invalidateCatalog();
+  const third = store.getCached('k', () => {
+    hits += 1;
+    return [7, 8];
+  });
+  assert.deepEqual(third, [7, 8]);
+  assert.equal(hits, 2);
+  store.stop();
+  db.close();
 });

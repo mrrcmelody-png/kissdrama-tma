@@ -30,7 +30,7 @@ function formatDramaRow(row, favoriteSet) {
   };
 }
 
-export function createDramasRouter(db, requireAuth) {
+export function createDramasRouter(db, requireAuth, store = null) {
   const router = express.Router();
 
   /**
@@ -42,34 +42,47 @@ export function createDramasRouter(db, requireAuth) {
     const featured = req.query.featured === '1' || req.query.featured === 'true';
     const hot = req.query.hot === '1' || req.query.hot === 'true';
 
-    const where = [];
-    const params = [];
+    const cacheKey = `dramas:${genre.toLowerCase()}:${query}:${featured ? 1 : 0}:${hot ? 1 : 0}`;
+    const loadCatalog = () => {
+      const where = [];
+      const params = [];
 
-    if (genre && genre.toLowerCase() !== 'all') {
-      where.push('LOWER(genre) = LOWER(?)');
-      params.push(genre);
-    }
-    if (featured) {
-      where.push('is_featured = 1');
-    }
-    if (hot) {
-      where.push('is_hot = 1');
-    }
-    if (query) {
-      where.push(
-        '(LOWER(title_en) LIKE ? OR LOWER(title_km) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(genre) LIKE ?)',
-      );
-      const pattern = `%${query}%`;
-      params.push(pattern, pattern, pattern, pattern);
-    }
+      if (genre && genre.toLowerCase() !== 'all') {
+        where.push('LOWER(genre) = LOWER(?)');
+        params.push(genre);
+      }
+      if (featured) {
+        where.push('is_featured = 1');
+      }
+      if (hot) {
+        where.push('is_hot = 1');
+      }
+      if (query) {
+        where.push(
+          '(LOWER(title_en) LIKE ? OR LOWER(title_km) LIKE ? OR LOWER(tags) LIKE ? OR LOWER(genre) LIKE ?)',
+        );
+        const pattern = `%${query}%`;
+        params.push(pattern, pattern, pattern, pattern);
+      }
 
-    const sql = `
-      SELECT * FROM dramas
-      ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY is_featured DESC, is_hot DESC, views_count DESC, id ASC
-    `;
+      const sql = `
+        SELECT * FROM dramas
+        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+        ORDER BY is_featured DESC, is_hot DESC, views_count DESC, id ASC
+      `;
 
-    const rows = db.prepare(sql).all(...params);
+      const rows = db.prepare(sql).all(...params);
+      const genres = db
+        .prepare('SELECT DISTINCT genre FROM dramas ORDER BY genre ASC')
+        .all()
+        .map((g) => g.genre);
+      return { rows, genres };
+    };
+
+    const { rows, genres } = store
+      ? store.getCached(cacheKey, loadCatalog)
+      : loadCatalog();
+
     const favoriteSet = new Set();
     if (req.user) {
       const favRows = db
@@ -79,11 +92,6 @@ export function createDramasRouter(db, requireAuth) {
     }
 
     const dramas = rows.map((r) => formatDramaRow(r, favoriteSet));
-    const genres = db
-      .prepare('SELECT DISTINCT genre FROM dramas ORDER BY genre ASC')
-      .all()
-      .map((g) => g.genre);
-
     res.json({ dramas, genres });
   });
 
