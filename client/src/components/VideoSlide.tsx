@@ -1,4 +1,4 @@
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import { Check, Heart, Pause, Play, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatCount, t } from '../lib/i18n';
@@ -61,6 +61,7 @@ export function VideoSlide({
     const video = videoRef.current;
     if (!video || !shouldLoad) return;
 
+    let cancelled = false;
     setVideoError(false);
     appliedInitialSeekRef.current = false;
 
@@ -72,25 +73,37 @@ export function VideoSlide({
       hlsRef.current = null;
     }
 
-    if (isHls && Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        maxBufferLength: 20,
-      });
-      hlsRef.current = hls;
-      hls.loadSource(item.video_url);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (data.fatal) {
-          setVideoError(true);
-        }
-      });
+    if (isHls) {
+      import('hls.js')
+        .then(({ default: HlsModule }) => {
+          if (cancelled || !videoRef.current) return;
+          if (HlsModule.isSupported()) {
+            const hls = new HlsModule({
+              enableWorker: true,
+              lowLatencyMode: false,
+              maxBufferLength: 20,
+            });
+            hlsRef.current = hls;
+            hls.loadSource(item.video_url);
+            hls.attachMedia(videoRef.current);
+            hls.on(HlsModule.Events.ERROR, (_evt, data) => {
+              if (data.fatal) {
+                setVideoError(true);
+              }
+            });
+          } else {
+            videoRef.current.src = item.video_url;
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setVideoError(true);
+        });
     } else {
       video.src = item.video_url;
     }
 
     return () => {
+      cancelled = true;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -257,6 +270,7 @@ export function VideoSlide({
           }
         }}
         onWaiting={() => setBuffering(true)}
+        onCanPlay={() => setBuffering(false)}
         onPlaying={() => {
           setBuffering(false);
           setVideoError(false);

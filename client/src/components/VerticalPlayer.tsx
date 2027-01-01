@@ -126,6 +126,20 @@ export function VerticalPlayer({
     applyTrackTransform(0, true);
   }, [applyTrackTransform]);
 
+  // Pre-warm upcoming thumbnails and posters so next slides render with zero delay
+  useEffect(() => {
+    for (const offset of [1, 2]) {
+      const next = visibleFeed[safeIndex + offset];
+      if (!next) continue;
+      for (const src of [next.thumbnail_url, next.drama_poster_url]) {
+        if (src) {
+          const img = new Image();
+          img.src = src;
+        }
+      }
+    }
+  }, [safeIndex, visibleFeed]);
+
   function handleTouchStart(e: React.TouchEvent) {
     if (drawerOpen || commentsEpisodeId !== null) return;
     const target = e.target as HTMLElement | null;

@@ -1,12 +1,5 @@
 import { Bookmark, Compass, Home, Plus, User as UserIcon } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import { AdminModal } from './components/AdminModal';
-import { DiscoverView } from './components/DiscoverView';
-import { DramaDetailModal } from './components/DramaDetailModal';
-import { MyListView } from './components/MyListView';
-import { ProfileView } from './components/ProfileView';
-import { SearchModal } from './components/SearchModal';
-import { ShareSheet } from './components/ShareSheet';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { VerticalPlayer } from './components/VerticalPlayer';
 import {
   authenticateTelegram,
@@ -20,6 +13,50 @@ import {
   toggleDramaFavorite,
   toggleEpisodeLike,
 } from './lib/api';
+
+const AdminModal = lazy(() =>
+  import('./components/AdminModal').then((m) => ({ default: m.AdminModal })),
+);
+const DiscoverView = lazy(() =>
+  import('./components/DiscoverView').then((m) => ({ default: m.DiscoverView })),
+);
+const DramaDetailModal = lazy(() =>
+  import('./components/DramaDetailModal').then((m) => ({
+    default: m.DramaDetailModal,
+  })),
+);
+const MyListView = lazy(() =>
+  import('./components/MyListView').then((m) => ({ default: m.MyListView })),
+);
+const ProfileView = lazy(() =>
+  import('./components/ProfileView').then((m) => ({ default: m.ProfileView })),
+);
+const SearchModal = lazy(() =>
+  import('./components/SearchModal').then((m) => ({ default: m.SearchModal })),
+);
+const ShareSheet = lazy(() =>
+  import('./components/ShareSheet').then((m) => ({ default: m.ShareSheet })),
+);
+
+const FEED_CACHE_KEY = 'kissdrama_feed_cache_v1';
+const DRAMAS_CACHE_KEY = 'kissdrama_dramas_cache_v1';
+
+function readCachedJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeCachedJson(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore quota errors
+  }
+}
 import { t } from './lib/i18n';
 import {
   getLaunchTarget,
@@ -49,17 +86,23 @@ export function App() {
   const [authMode, setAuthMode] = useState<'telegram' | 'dev'>('dev');
   const [authReady, setAuthReady] = useState(false);
 
-  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [feed, setFeed] = useState<FeedItem[]>(() =>
+    readCachedJson<FeedItem[]>(FEED_CACHE_KEY, []),
+  );
   const [activeIndex, setActiveIndex] = useState(0);
-  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedLoading, setFeedLoading] = useState(() => feed.length === 0);
   const [resumeTimeSec, setResumeTimeSec] = useState(0);
   const [autoPlayNext, setAutoPlayNext] = useState(true);
 
-  const [allDramas, setAllDramas] = useState<Drama[]>([]);
-  const [dramas, setDramas] = useState<Drama[]>([]);
+  const [allDramas, setAllDramas] = useState<Drama[]>(() =>
+    readCachedJson<Drama[]>(DRAMAS_CACHE_KEY, []),
+  );
+  const [dramas, setDramas] = useState<Drama[]>(() =>
+    readCachedJson<Drama[]>(DRAMAS_CACHE_KEY, []),
+  );
   const [genres, setGenres] = useState<string[]>([]);
   const [selectedGenre, setSelectedGenre] = useState('All');
-  const [dramasLoading, setDramasLoading] = useState(true);
+  const [dramasLoading, setDramasLoading] = useState(() => allDramas.length === 0);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -115,6 +158,63 @@ export function App() {
     refreshAdminAccess();
   }, [refreshAdminAccess]);
 
+  // Preconnect to external video/CDN origins (e.g. Cloudflare R2) as soon as feed loads
+  useEffect(() => {
+    const origins = new Set<string>();
+    for (const item of feed.slice(0, 6)) {
+      for (const raw of [item.video_url, item.thumbnail_url]) {
+        if (raw && raw.startsWith('http')) {
+          try {
+            origins.add(new URL(raw).origin);
+          } catch {
+            // ignore malformed url
+          }
+        }
+      }
+    }
+    for (const origin of origins) {
+      if (origin === window.location.origin) continue;
+      if (!document.querySelector(`link[rel="preconnect"][href="${origin}"]`)) {
+        const pre = document.createElement('link');
+        pre.rel = 'preconnect';
+        pre.href = origin;
+        pre.crossOrigin = 'anonymous';
+        document.head.appendChild(pre);
+      }
+    }
+  }, [feed]);
+
+  // Parallel startup: fetch public feed & dramas immediately while auth runs
+  useEffect(() => {
+    const target = getLaunchTarget();
+    const linkDramaId = target.dramaId;
+    const linkEpNum = target.episodeNumber;
+
+    getShotsFeed(linkDramaId)
+      .then((res) => {
+        setFeed(res.feed);
+        writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+        if (linkDramaId && linkEpNum) {
+          const idx = res.feed.findIndex(
+            (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
+          );
+          if (idx >= 0) setActiveIndex(idx);
+        }
+      })
+      .catch((err) => console.error('Feed error:', err))
+      .finally(() => setFeedLoading(false));
+
+    getDramas()
+      .then((res) => {
+        setAllDramas(res.dramas);
+        setDramas(res.dramas);
+        writeCachedJson(DRAMAS_CACHE_KEY, res.dramas);
+        if (res.genres.length > 0) setGenres(res.genres);
+      })
+      .catch(() => {})
+      .finally(() => setDramasLoading(false));
+  }, []);
+
   useEffect(() => {
     if (!authReady) return;
 
@@ -122,10 +222,10 @@ export function App() {
     const linkDramaId = target.dramaId;
     const linkEpNum = target.episodeNumber;
 
-    setFeedLoading(true);
     getShotsFeed(linkDramaId)
       .then((res) => {
         setFeed(res.feed);
+        writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
         if (linkDramaId && linkEpNum) {
           const idx = res.feed.findIndex(
             (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
@@ -142,6 +242,7 @@ export function App() {
     getDramas()
       .then((res) => {
         setAllDramas(res.dramas);
+        writeCachedJson(DRAMAS_CACHE_KEY, res.dramas);
         if (res.genres.length > 0) setGenres(res.genres);
       })
       .catch(() => {});
@@ -151,16 +252,20 @@ export function App() {
       })
       .catch(() => {});
     getShotsFeed()
-      .then((res) => setFeed(res.feed))
+      .then((res) => {
+        setFeed(res.feed);
+        writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+      })
       .catch(() => {});
   }, [authReady, selectedGenre]);
 
-  // Load unfiltered catalog once for Hero / TOP / Hot Movie modal
+  // Load unfiltered catalog once auth settles (for per-user favorite flags)
   useEffect(() => {
     if (!authReady) return;
     getDramas()
       .then((res) => {
         setAllDramas(res.dramas);
+        writeCachedJson(DRAMAS_CACHE_KEY, res.dramas);
         if (res.genres.length > 0) setGenres(res.genres);
       })
       .catch(() => {});
@@ -169,7 +274,12 @@ export function App() {
   // Filtered dramas for Discover grid
   useEffect(() => {
     if (!authReady) return;
-    setDramasLoading(true);
+    if (selectedGenre === 'All' && allDramas.length > 0) {
+      setDramas(allDramas);
+      setDramasLoading(false);
+    } else {
+      setDramasLoading(true);
+    }
     getDramas({ genre: selectedGenre })
       .then((res) => {
         setDramas(res.dramas);
@@ -177,7 +287,7 @@ export function App() {
       })
       .catch((err) => console.error('Dramas error:', err))
       .finally(() => setDramasLoading(false));
-  }, [authReady, selectedGenre]);
+  }, [authReady, selectedGenre, allDramas.length]);
 
   const refreshMyList = useCallback(() => {
     if (!authReady) return;
@@ -337,108 +447,110 @@ export function App() {
   return (
     <div className="relative mx-auto flex h-full w-full max-w-md flex-col overflow-hidden bg-black shadow-2xl sm:border-x sm:border-white/10">
       <main className="relative min-h-0 flex-1">
-        {tab === 'discover' && (
-          <DiscoverView
-            dramas={dramas}
-            allDramas={allDramas}
-            genres={genres}
-            selectedGenre={selectedGenre}
-            lang={lang}
-            loading={dramasLoading}
-            onChangeGenre={setSelectedGenre}
-            onToggleLang={() => setLang((l) => (l === 'km' ? 'en' : 'km'))}
-            onOpenSearch={() => setSearchOpen(true)}
-            onOpenDrama={(id) => setDetailDramaId(id)}
-            onPlayDrama={(id, ep = 1) => jumpToDramaEpisode(id, ep, 0)}
-          />
-        )}
+        <Suspense fallback={null}>
+          {tab === 'discover' && (
+            <DiscoverView
+              dramas={dramas}
+              allDramas={allDramas}
+              genres={genres}
+              selectedGenre={selectedGenre}
+              lang={lang}
+              loading={dramasLoading}
+              onChangeGenre={setSelectedGenre}
+              onToggleLang={() => setLang((l) => (l === 'km' ? 'en' : 'km'))}
+              onOpenSearch={() => setSearchOpen(true)}
+              onOpenDrama={(id) => setDetailDramaId(id)}
+              onPlayDrama={(id, ep = 1) => jumpToDramaEpisode(id, ep, 0)}
+            />
+          )}
 
-        {tab === 'shorts' && (
-          <VerticalPlayer
-            feed={feed}
-            activeIndex={activeIndex}
-            lang={lang}
-            autoPlayNext={autoPlayNext}
-            loading={feedLoading}
-            currentUser={user}
-            resumeTimeSec={resumeTimeSec}
-            onChangeIndex={(idx) => {
-              setResumeTimeSec(0);
-              setActiveIndex(idx);
-            }}
-            onToggleLike={handleToggleLike}
-            onToggleFavorite={handleToggleFavorite}
-            onOpenDramaDetail={(id) => setDetailDramaId(id)}
-            onJumpToDramaEpisode={(dramaId, epNum) =>
-              jumpToDramaEpisode(dramaId, epNum, 0)
-            }
-            onCommentCountChange={(episodeId, totalCount) =>
-              setFeed((prev) =>
-                prev.map((f) =>
-                  f.id === episodeId ? { ...f, comments_count: totalCount } : f,
-                ),
-              )
-            }
-            onShareItem={(item) =>
-              setShareTarget({
-                title: lang === 'km' ? item.drama_title_km : item.drama_title_en,
-                dramaId: item.drama_id,
-                episodeNumber: item.episode_number,
-              })
-            }
-            onOpenSearch={(q) => {
-              if (typeof q === 'string') setSearchQuery(q);
-              setSearchOpen(true);
-            }}
-            onOpenDiscover={() => switchTab('discover')}
-          />
-        )}
-
-        {tab === 'mylist' && (
-          <MyListView
-            lang={lang}
-            history={history}
-            favorites={favorites}
-            onPlayEpisode={jumpToDramaEpisode}
-            onOpenDrama={(id) => setDetailDramaId(id)}
-            onGoDiscover={() => switchTab('discover')}
-          />
-        )}
-
-        {tab === 'profile' && (
-          <ProfileView
-            user={user}
-            authMode={authMode}
-            isAdmin={isAdmin}
-            lang={lang}
-            autoPlayNext={autoPlayNext}
-            feed={feed}
-            favorites={favorites}
-            history={history}
-            onChangeLang={setLang}
-            onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
-            onRequestFollowAlerts={handleEnableFollowAlerts}
-            onOpenAdmin={() => setAdminOpen(true)}
-            onOpenShareProfile={() => {
-              const first = feed[0];
-              if (first) {
-                setShareTarget({
-                  title: lang === 'km' ? first.drama_title_km : first.drama_title_en,
-                  dramaId: first.drama_id,
-                  episodeNumber: first.episode_number,
-                });
-              } else {
-                setShareTarget({
-                  title: strings.appName,
-                  dramaId: 0,
-                  episodeNumber: 1,
-                });
+          {tab === 'shorts' && (
+            <VerticalPlayer
+              feed={feed}
+              activeIndex={activeIndex}
+              lang={lang}
+              autoPlayNext={autoPlayNext}
+              loading={feedLoading}
+              currentUser={user}
+              resumeTimeSec={resumeTimeSec}
+              onChangeIndex={(idx) => {
+                setResumeTimeSec(0);
+                setActiveIndex(idx);
+              }}
+              onToggleLike={handleToggleLike}
+              onToggleFavorite={handleToggleFavorite}
+              onOpenDramaDetail={(id) => setDetailDramaId(id)}
+              onJumpToDramaEpisode={(dramaId, epNum) =>
+                jumpToDramaEpisode(dramaId, epNum, 0)
               }
-            }}
-            onPlayEpisode={jumpToDramaEpisode}
-            onOpenDrama={(id) => setDetailDramaId(id)}
-          />
-        )}
+              onCommentCountChange={(episodeId, totalCount) =>
+                setFeed((prev) =>
+                  prev.map((f) =>
+                    f.id === episodeId ? { ...f, comments_count: totalCount } : f,
+                  ),
+                )
+              }
+              onShareItem={(item) =>
+                setShareTarget({
+                  title: lang === 'km' ? item.drama_title_km : item.drama_title_en,
+                  dramaId: item.drama_id,
+                  episodeNumber: item.episode_number,
+                })
+              }
+              onOpenSearch={(q) => {
+                if (typeof q === 'string') setSearchQuery(q);
+                setSearchOpen(true);
+              }}
+              onOpenDiscover={() => switchTab('discover')}
+            />
+          )}
+
+          {tab === 'mylist' && (
+            <MyListView
+              lang={lang}
+              history={history}
+              favorites={favorites}
+              onPlayEpisode={jumpToDramaEpisode}
+              onOpenDrama={(id) => setDetailDramaId(id)}
+              onGoDiscover={() => switchTab('discover')}
+            />
+          )}
+
+          {tab === 'profile' && (
+            <ProfileView
+              user={user}
+              authMode={authMode}
+              isAdmin={isAdmin}
+              lang={lang}
+              autoPlayNext={autoPlayNext}
+              feed={feed}
+              favorites={favorites}
+              history={history}
+              onChangeLang={setLang}
+              onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
+              onRequestFollowAlerts={handleEnableFollowAlerts}
+              onOpenAdmin={() => setAdminOpen(true)}
+              onOpenShareProfile={() => {
+                const first = feed[0];
+                if (first) {
+                  setShareTarget({
+                    title: lang === 'km' ? first.drama_title_km : first.drama_title_en,
+                    dramaId: first.drama_id,
+                    episodeNumber: first.episode_number,
+                  });
+                } else {
+                  setShareTarget({
+                    title: strings.appName,
+                    dramaId: 0,
+                    episodeNumber: 1,
+                  });
+                }
+              }}
+              onPlayEpisode={jumpToDramaEpisode}
+              onOpenDrama={(id) => setDetailDramaId(id)}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* TikTok-style 5-tab Bottom Navigation Bar */}
@@ -501,55 +613,65 @@ export function App() {
         />
       </nav>
 
-      {/* ReelShort-style Search Modal */}
-      <SearchModal
-        open={searchOpen}
-        lang={lang}
-        query={searchQuery}
-        results={searchResults}
-        hotDramas={hotDramas}
-        onChangeQuery={setSearchQuery}
-        onSelectDrama={(id) => {
-          setSearchOpen(false);
-          setDetailDramaId(id);
-        }}
-        onClose={() => setSearchOpen(false)}
-      />
+      <Suspense fallback={null}>
+        {/* ReelShort-style Search Modal */}
+        {searchOpen && (
+          <SearchModal
+            open={searchOpen}
+            lang={lang}
+            query={searchQuery}
+            results={searchResults}
+            hotDramas={hotDramas}
+            onChangeQuery={setSearchQuery}
+            onSelectDrama={(id) => {
+              setSearchOpen(false);
+              setDetailDramaId(id);
+            }}
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
 
-      {/* Drama Detail Sheet */}
-      <DramaDetailModal
-        dramaId={detailDramaId}
-        lang={lang}
-        onClose={() => setDetailDramaId(null)}
-        onPlayEpisode={jumpToDramaEpisode}
-        onToggleFavorite={handleToggleFavorite}
-        onShareDrama={(title, dramaId, episodeNumber) =>
-          setShareTarget({ title, dramaId, episodeNumber })
-        }
-      />
+        {/* Drama Detail Sheet */}
+        {detailDramaId !== null && (
+          <DramaDetailModal
+            dramaId={detailDramaId}
+            lang={lang}
+            onClose={() => setDetailDramaId(null)}
+            onPlayEpisode={jumpToDramaEpisode}
+            onToggleFavorite={handleToggleFavorite}
+            onShareDrama={(title, dramaId, episodeNumber) =>
+              setShareTarget({ title, dramaId, episodeNumber })
+            }
+          />
+        )}
 
-      {/* Real Share Sheet (Copy Mini App link, Telegram, Facebook, WhatsApp, OS Apps) */}
-      <ShareSheet
-        open={shareTarget !== null}
-        lang={lang}
-        title={shareTarget?.title || ''}
-        dramaId={shareTarget?.dramaId ?? null}
-        episodeNumber={shareTarget?.episodeNumber || 1}
-        miniAppLinkBase={miniAppLinkBase}
-        onClose={() => setShareTarget(null)}
-      />
+        {/* Real Share Sheet (Copy Mini App link, Telegram, Facebook, WhatsApp, OS Apps) */}
+        {shareTarget !== null && (
+          <ShareSheet
+            open={shareTarget !== null}
+            lang={lang}
+            title={shareTarget?.title || ''}
+            dramaId={shareTarget?.dramaId ?? null}
+            episodeNumber={shareTarget?.episodeNumber || 1}
+            miniAppLinkBase={miniAppLinkBase}
+            onClose={() => setShareTarget(null)}
+          />
+        )}
 
-      {/* Admin Studio Modal */}
-      <AdminModal
-        open={adminOpen}
-        lang={lang}
-        dramas={allDramas}
-        onClose={() => {
-          setAdminOpen(false);
-          refreshAdminAccess();
-        }}
-        onChanged={refreshCatalog}
-      />
+        {/* Admin Studio Modal */}
+        {adminOpen && (
+          <AdminModal
+            open={adminOpen}
+            lang={lang}
+            dramas={allDramas}
+            onClose={() => {
+              setAdminOpen(false);
+              refreshAdminAccess();
+            }}
+            onChanged={refreshCatalog}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
