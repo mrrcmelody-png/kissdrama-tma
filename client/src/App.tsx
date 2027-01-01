@@ -175,7 +175,7 @@ export function App() {
   }, [authReady]);
 
   useEffect(() => {
-    if (tab === 'mylist') {
+    if (tab === 'mylist' || tab === 'profile') {
       refreshMyList();
     }
   }, [tab, refreshMyList]);
@@ -396,24 +396,53 @@ export function App() {
             authMode={authMode}
             lang={lang}
             autoPlayNext={autoPlayNext}
+            feed={feed}
+            favorites={favorites}
+            history={history}
             onChangeLang={setLang}
             onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
             onRequestFollowAlerts={handleEnableFollowAlerts}
             onOpenAdmin={() => setAdminOpen(true)}
+            onOpenShareProfile={() => {
+              const first = feed[0];
+              if (first) {
+                setShareTarget({
+                  title: lang === 'km' ? first.drama_title_km : first.drama_title_en,
+                  dramaId: first.drama_id,
+                  episodeNumber: first.episode_number,
+                });
+              } else {
+                setShareTarget({
+                  title: strings.appName,
+                  dramaId: 0,
+                  episodeNumber: 1,
+                });
+              }
+            }}
+            onPlayEpisode={jumpToDramaEpisode}
+            onOpenDrama={(id) => setDetailDramaId(id)}
           />
         )}
       </main>
 
       {/* TikTok-style 5-tab Bottom Navigation Bar */}
-      <nav className="z-40 grid grid-cols-5 items-center border-t border-white/10 bg-black/95 px-1 backdrop-blur-lg safe-bottom">
+      <nav
+        className={`z-40 grid grid-cols-5 items-center border-t px-1 backdrop-blur-lg safe-bottom transition-colors ${
+          tab === 'profile'
+            ? 'border-neutral-200 bg-white text-black'
+            : 'border-white/10 bg-black/95 text-white'
+        }`}
+      >
         <NavButton
           active={tab === 'shorts'}
+          lightTheme={tab === 'profile'}
           label={strings.tabHome}
-          icon={<Home className={`h-5 w-5 ${tab === 'shorts' ? 'fill-white' : ''}`} />}
+          icon={<Home className={`h-5 w-5 ${tab === 'shorts' ? 'fill-current' : ''}`} />}
           onClick={() => switchTab('shorts')}
         />
         <NavButton
           active={tab === 'discover'}
+          lightTheme={tab === 'profile'}
           label={strings.tabDiscover}
           icon={<Compass className="h-5 w-5" />}
           onClick={() => switchTab('discover')}
@@ -428,7 +457,9 @@ export function App() {
               setAdminOpen(true);
             }}
             aria-label={strings.adminStudio}
-            className="relative flex h-7 w-11 items-center justify-center rounded-lg bg-white text-black shadow-[_-3px_0_0_#25F4EE,3px_0_0_#FE2C55] transition-transform active:scale-90"
+            className={`relative flex h-7 w-11 items-center justify-center rounded-lg shadow-[_-3px_0_0_#25F4EE,3px_0_0_#FE2C55] transition-transform active:scale-90 ${
+              tab === 'profile' ? 'bg-black text-white' : 'bg-white text-black'
+            }`}
           >
             <Plus className="h-5 w-5 stroke-[2.8]" />
           </button>
@@ -436,14 +467,16 @@ export function App() {
 
         <NavButton
           active={tab === 'mylist'}
+          lightTheme={tab === 'profile'}
           label={strings.tabMyList}
-          icon={<Bookmark className={`h-5 w-5 ${tab === 'mylist' ? 'fill-white' : ''}`} />}
+          icon={<Bookmark className={`h-5 w-5 ${tab === 'mylist' ? 'fill-current' : ''}`} />}
           onClick={() => switchTab('mylist')}
         />
         <NavButton
           active={tab === 'profile'}
+          lightTheme={tab === 'profile'}
           label={strings.tabProfile}
-          icon={<UserIcon className={`h-5 w-5 ${tab === 'profile' ? 'fill-white' : ''}`} />}
+          icon={<UserIcon className={`h-5 w-5 ${tab === 'profile' ? 'fill-current' : ''}`} />}
           onClick={() => switchTab('profile')}
         />
       </nav>
@@ -500,22 +533,30 @@ export function App() {
 
 function NavButton({
   active,
+  lightTheme = false,
   label,
   icon,
   onClick,
 }: {
   active: boolean;
+  lightTheme?: boolean;
   label: string;
   icon: React.ReactNode;
   onClick: () => void;
 }) {
+  const colorClass = lightTheme
+    ? active
+      ? 'text-black'
+      : 'text-neutral-500 hover:text-black'
+    : active
+      ? 'text-white'
+      : 'text-white/55 hover:text-white';
+
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
-        active ? 'text-white' : 'text-white/55 hover:text-white'
-      }`}
+      className={`flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${colorClass}`}
     >
       {icon}
       <span className="text-[10px] font-bold">{label}</span>
