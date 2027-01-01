@@ -61,6 +61,7 @@ export interface Episode {
   video_url: string;
   stream_type: 'mp4' | 'hls' | 'photo';
   photo_urls?: string[];
+  show_on_profile?: boolean;
   thumbnail_url: string;
   duration_sec: number;
   likes_count: number;

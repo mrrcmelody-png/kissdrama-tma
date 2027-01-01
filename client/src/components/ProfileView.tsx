@@ -107,6 +107,10 @@ export function ProfileView({
     return 158_000 + sum;
   }, [adminProfile?.likes_count, feed]);
 
+  const profilePosts = useMemo(
+    () => feed.filter((item) => item.show_on_profile !== false),
+    [feed],
+  );
   const likedVideos = useMemo(() => feed.filter((item) => item.is_liked), [feed]);
 
   const episodeThumbById = useMemo(() => {
@@ -399,7 +403,7 @@ export function ProfileView({
         {/* 3-Column Edge-to-Edge Video Grid (Our Posts + User Tabs) */}
         {activeTab === 'videos' && (
           <EpisodeThumbGrid
-            items={feed}
+            items={profilePosts}
             emptyText={strings.emptyVideos}
             onTap={(item) => onPlayEpisode(item.drama_id, item.episode_number, 0)}
           />

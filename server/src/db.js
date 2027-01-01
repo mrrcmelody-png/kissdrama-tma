@@ -68,6 +68,7 @@ export function initDatabase(dbPath) {
       video_url TEXT NOT NULL,
       stream_type TEXT NOT NULL DEFAULT 'mp4' CHECK (stream_type IN ('mp4', 'hls')),
       photo_urls TEXT NOT NULL DEFAULT '[]',
+      show_on_profile INTEGER NOT NULL DEFAULT 1,
       thumbnail_url TEXT NOT NULL,
       duration_sec INTEGER NOT NULL DEFAULT 60,
       likes_count INTEGER NOT NULL DEFAULT 0,
@@ -154,6 +155,9 @@ export function initDatabase(dbPath) {
   }
   if (!epCols.some((c) => c.name === 'photo_urls')) {
     db.exec("ALTER TABLE episodes ADD COLUMN photo_urls TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!epCols.some((c) => c.name === 'show_on_profile')) {
+    db.exec('ALTER TABLE episodes ADD COLUMN show_on_profile INTEGER NOT NULL DEFAULT 1;');
   }
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'can_notify')) {

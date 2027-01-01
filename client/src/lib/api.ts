@@ -356,6 +356,7 @@ export function adminAddEpisode(
     caption_km: string;
     video_url?: string;
     photo_urls?: string[];
+    show_on_profile?: boolean;
     duration_sec: number;
     notify_users?: boolean;
   },
@@ -376,4 +377,19 @@ export function adminDeleteEpisode(episodeId: number, adminKey?: string) {
     method: 'DELETE',
     headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
   });
+}
+
+export function adminToggleEpisodeProfile(
+  episodeId: number,
+  showOnProfile: boolean,
+  adminKey?: string,
+) {
+  return apiFetch<{ ok: boolean; id: number; show_on_profile: boolean }>(
+    `/api/admin/episodes/${episodeId}`,
+    {
+      method: 'PATCH',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+      body: JSON.stringify({ show_on_profile: showOnProfile }),
+    },
+  );
 }

@@ -66,7 +66,11 @@ export function AdminProfileModal({
   );
   const likesCount = adminProfile?.likes_count || 158_000;
 
-  const gridItems = tab === 'posts' ? feed : likedOrPopular;
+  const profilePosts = useMemo(
+    () => feed.filter((item) => item.show_on_profile !== false),
+    [feed],
+  );
+  const gridItems = tab === 'posts' ? profilePosts : likedOrPopular;
 
   function handleMessageAdmin() {
     triggerHaptic('medium');

@@ -5,6 +5,7 @@ import {
   adminCreateDrama,
   adminDeleteDrama,
   adminDeleteEpisode,
+  adminToggleEpisodeProfile,
   adminUpdateProfile,
   getAdminStatus,
   getDramaDetail,
@@ -88,6 +89,7 @@ export function AdminModal({
   const [epPostKind, setEpPostKind] = useState<'video' | 'photo'>('video');
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
   const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
+  const [epShowOnProfile, setEpShowOnProfile] = useState(true);
   const [epDuration, setEpDuration] = useState(60);
 
   const [busy, setBusy] = useState(false);
@@ -201,6 +203,7 @@ export function AdminModal({
           caption_km: epCaption.trim(),
           video_url: epPostKind === 'photo' ? epPhotoUrls[0] : epVideoUrl.trim(),
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
+          show_on_profile: epShowOnProfile,
           duration_sec: epPostKind === 'photo' ? 15 : epDuration,
           notify_users: notifyUsers,
         },
@@ -376,6 +379,25 @@ export function AdminModal({
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleProfileVisibility(ep: Episode) {
+    if (!selectedDrama) return;
+    const nextVal = ep.show_on_profile === false;
+    setBusy(true);
+    try {
+      await adminToggleEpisodeProfile(ep.id, nextVal, adminKey || undefined);
+      setEpisodes((prev) =>
+        prev.map((row) =>
+          row.id === ep.id ? { ...row, show_on_profile: nextVal } : row,
+        ),
+      );
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to update');
     } finally {
       setBusy(false);
     }
@@ -1048,15 +1070,26 @@ export function AdminModal({
                     placeholder="Hook caption (optional)"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
-                  <label className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                    <input
-                      type="checkbox"
-                      checked={notifyUsers}
-                      onChange={(e) => setNotifyUsers(e.target.checked)}
-                      className="accent-emerald-500"
-                    />
-                    <span>Notify Followers ({notifiableUsers})</span>
-                  </label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#20D5EC]">
+                      <input
+                        type="checkbox"
+                        checked={epShowOnProfile}
+                        onChange={(e) => setEpShowOnProfile(e.target.checked)}
+                        className="accent-[#20D5EC]"
+                      />
+                      <span>Add to profile (បង្ហាញក្នុង Profile Admin)</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                      <input
+                        type="checkbox"
+                        checked={notifyUsers}
+                        onChange={(e) => setNotifyUsers(e.target.checked)}
+                        className="accent-emerald-500"
+                      />
+                      <span>Notify Followers ({notifiableUsers})</span>
+                    </label>
+                  </div>
                   <button
                     type="submit"
                     disabled={busy}
@@ -1081,15 +1114,29 @@ export function AdminModal({
                           {ep.stream_type.toUpperCase()} • {ep.video_url}
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => handleDeleteEpisode(ep.id)}
-                        className="text-white/50 hover:text-[#E52E2E]"
-                        aria-label="Delete episode"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleToggleProfileVisibility(ep)}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition-colors ${
+                            ep.show_on_profile !== false
+                              ? 'bg-[#20D5EC]/20 text-[#20D5EC] ring-1 ring-[#20D5EC]/40'
+                              : 'bg-white/10 text-white/55'
+                          }`}
+                        >
+                          {ep.show_on_profile !== false ? '✓ Profile' : '+ Add to profile'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDeleteEpisode(ep.id)}
+                          className="text-white/50 hover:text-[#E52E2E]"
+                          aria-label="Delete episode"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

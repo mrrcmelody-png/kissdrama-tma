@@ -96,6 +96,8 @@ export function createEpisodesRouter(
         ...row,
         photo_urls: photoUrls,
         stream_type: photoUrls.length > 0 ? 'photo' : row.stream_type,
+        show_on_profile:
+          row.show_on_profile === undefined ? true : Boolean(row.show_on_profile),
         is_liked: likedSet.has(row.id),
         is_favorite_drama: favoriteSet.has(row.drama_id),
       };
