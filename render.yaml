@@ -20,6 +20,8 @@ services:
         generateValue: true
       - key: BOT_TOKEN
         sync: false
+      - key: MINIAPP_SHORT_NAME
+        sync: false
       - key: ADMIN_KEY
         sync: false
       - key: ADMIN_TELEGRAM_IDS

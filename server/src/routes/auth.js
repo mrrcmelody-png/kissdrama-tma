@@ -5,8 +5,27 @@ import {
   verifyTelegramInitData,
 } from '../auth/telegramAuth.js';
 
+export function resolveMiniAppLinkBase(config) {
+  if (config.miniAppUrl) {
+    return config.miniAppUrl.replace(/\/+$/, '');
+  }
+  const username = (config.botUsername || '').replace(/^@/, '').trim();
+  if (!username) return null;
+  if (config.miniAppShortName) {
+    return `https://t.me/${username}/${config.miniAppShortName.replace(/^\/+/, '')}`;
+  }
+  return `https://t.me/${username}`;
+}
+
 export function createAuthRouter(db, config, store = null) {
   const router = express.Router();
+
+  router.get('/app-info', (_req, res) => {
+    res.json({
+      miniAppLinkBase: resolveMiniAppLinkBase(config),
+      botUsername: config.botUsername || null,
+    });
+  });
 
   /**
    * POST /api/auth/telegram
@@ -34,7 +53,12 @@ export function createAuthRouter(db, config, store = null) {
         { uid: user.id, tid: user.telegram_id },
         config.authSecret,
       );
-      return res.json({ token, user, mode: 'telegram' });
+      return res.json({
+        token,
+        user,
+        mode: 'telegram',
+        miniAppLinkBase: resolveMiniAppLinkBase(config),
+      });
     }
 
     if (config.allowDevAuth) {
@@ -52,7 +76,12 @@ export function createAuthRouter(db, config, store = null) {
         { uid: user.id, tid: user.telegram_id, dev: true },
         config.authSecret,
       );
-      return res.json({ token, user, mode: 'dev' });
+      return res.json({
+        token,
+        user,
+        mode: 'dev',
+        miniAppLinkBase: resolveMiniAppLinkBase(config),
+      });
     }
 
     return res.status(401).json({

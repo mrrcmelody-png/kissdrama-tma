@@ -2,7 +2,7 @@ import { Bookmark, Play, Share2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getDramaDetail } from '../lib/api';
 import { formatCount, t } from '../lib/i18n';
-import { shareShot, triggerHaptic } from '../lib/telegram';
+import { triggerHaptic } from '../lib/telegram';
 import type { Drama, Episode, Lang } from '../types';
 
 interface DramaDetailModalProps {
@@ -11,6 +11,7 @@ interface DramaDetailModalProps {
   onClose: () => void;
   onPlayEpisode: (dramaId: number, episodeNumber: number, resumeSec?: number) => void;
   onToggleFavorite: (dramaId: number) => void;
+  onShareDrama: (title: string, dramaId: number, episodeNumber: number) => void;
 }
 
 export function DramaDetailModal({
@@ -19,13 +20,13 @@ export function DramaDetailModal({
   onClose,
   onPlayEpisode,
   onToggleFavorite,
+  onShareDrama,
 }: DramaDetailModalProps) {
   const strings = t(lang);
   const [loading, setLoading] = useState(false);
   const [drama, setDrama] = useState<Drama | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [expandedPlot, setExpandedPlot] = useState(false);
-  const [sharedToast, setSharedToast] = useState(false);
   const [lastWatched, setLastWatched] = useState<{
     episode_id: number;
     progress_sec: number;
@@ -68,14 +69,10 @@ export function DramaDetailModal({
     : null;
   const activeEpNumber = resumeEp ? resumeEp.episode_number : 1;
 
-  async function handleShare() {
+  function handleShare() {
     if (!drama) return;
-    const ok = await shareShot(title, drama.id, activeEpNumber);
-    if (ok) {
-      triggerHaptic('success');
-      setSharedToast(true);
-      window.setTimeout(() => setSharedToast(false), 1800);
-    }
+    triggerHaptic('light');
+    onShareDrama(title, drama.id, activeEpNumber);
   }
 
   return (
@@ -199,7 +196,7 @@ export function DramaDetailModal({
                   className="flex items-center justify-center gap-2 rounded-full bg-white/10 py-2.5 text-xs font-bold text-white hover:bg-white/15"
                 >
                   <Share2 className="h-4 w-4" />
-                  {sharedToast ? strings.copiedLink : strings.share}
+                  {strings.share}
                 </button>
               </div>
 

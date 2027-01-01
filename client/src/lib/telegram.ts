@@ -93,6 +93,51 @@ export function triggerHaptic(type: 'light' | 'medium' | 'success' = 'light') {
   }
 }
 
+export function buildMiniAppShareUrl(
+  miniAppLinkBase: string | null,
+  dramaId: number,
+  episodeNum: number,
+): string {
+  if (miniAppLinkBase && miniAppLinkBase.startsWith('https://t.me/')) {
+    return `${miniAppLinkBase.replace(/\/+$/, '')}?startapp=d${dramaId}_e${episodeNum}`;
+  }
+  return `${window.location.origin}/?drama=${dramaId}&ep=${episodeNum}`;
+}
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall back to execCommand below for restricted WebViews
+    }
+  }
+  try {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(el);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function openExternalShareUrl(url: string) {
+  const tg = getTelegramWebApp();
+  if (url.startsWith('https://t.me/') && tg?.openTelegramLink) {
+    tg.openTelegramLink(url);
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 export async function shareShot(title: string, dramaId: number, episodeNum: number): Promise<boolean> {
   const shareUrl = `${window.location.origin}/?drama=${dramaId}&ep=${episodeNum}`;
   const text = `🎬 ${title} (EP ${episodeNum}) — Watch on KissDrama!`;
@@ -113,11 +158,7 @@ export async function shareShot(title: string, dramaId: number, episodeNum: numb
     }
   }
 
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(`${text} ${shareUrl}`);
-    return true;
-  }
-  return false;
+  return copyTextToClipboard(`${text} ${shareUrl}`);
 }
 
 export function requestTelegramWriteAccess(): Promise<boolean> {

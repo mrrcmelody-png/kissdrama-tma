@@ -6,9 +6,11 @@ import { DramaDetailModal } from './components/DramaDetailModal';
 import { MyListView } from './components/MyListView';
 import { ProfileView } from './components/ProfileView';
 import { SearchModal } from './components/SearchModal';
+import { ShareSheet } from './components/ShareSheet';
 import { VerticalPlayer } from './components/VerticalPlayer';
 import {
   authenticateTelegram,
+  getAppInfo,
   getDramas,
   getFavorites,
   getShotsFeed,
@@ -66,6 +68,12 @@ export function App() {
 
   const [detailDramaId, setDetailDramaId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [miniAppLinkBase, setMiniAppLinkBase] = useState<string | null>(null);
+  const [shareTarget, setShareTarget] = useState<{
+    title: string;
+    dramaId: number;
+    episodeNumber: number;
+  } | null>(null);
 
   const strings = t(lang);
 
@@ -79,8 +87,16 @@ export function App() {
       .then((res) => {
         setUser(res.user);
         setAuthMode(res.mode);
+        if (res.miniAppLinkBase) setMiniAppLinkBase(res.miniAppLinkBase);
       })
-      .catch((err) => console.error('Auth error:', err))
+      .catch((err) => {
+        console.error('Auth error:', err);
+        getAppInfo()
+          .then((info) => {
+            if (info.miniAppLinkBase) setMiniAppLinkBase(info.miniAppLinkBase);
+          })
+          .catch(() => {});
+      })
       .finally(() => setAuthReady(true));
   }, []);
 
@@ -348,6 +364,13 @@ export function App() {
                 ),
               )
             }
+            onShareItem={(item) =>
+              setShareTarget({
+                title: lang === 'km' ? item.drama_title_km : item.drama_title_en,
+                dramaId: item.drama_id,
+                episodeNumber: item.episode_number,
+              })
+            }
             onOpenSearch={(q) => {
               if (typeof q === 'string') setSearchQuery(q);
               setSearchOpen(true);
@@ -447,6 +470,20 @@ export function App() {
         onClose={() => setDetailDramaId(null)}
         onPlayEpisode={jumpToDramaEpisode}
         onToggleFavorite={handleToggleFavorite}
+        onShareDrama={(title, dramaId, episodeNumber) =>
+          setShareTarget({ title, dramaId, episodeNumber })
+        }
+      />
+
+      {/* Real Share Sheet (Copy Mini App link, Telegram, Facebook, WhatsApp, OS Apps) */}
+      <ShareSheet
+        open={shareTarget !== null}
+        lang={lang}
+        title={shareTarget?.title || ''}
+        dramaId={shareTarget?.dramaId ?? null}
+        episodeNumber={shareTarget?.episodeNumber || 1}
+        miniAppLinkBase={miniAppLinkBase}
+        onClose={() => setShareTarget(null)}
       />
 
       {/* Admin Studio Modal */}

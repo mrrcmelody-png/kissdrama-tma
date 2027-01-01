@@ -85,6 +85,8 @@ test('KissDrama REST API end-to-end flow', async (t) => {
 
   const app = createApp(db, {
     botToken: TEST_BOT_TOKEN,
+    botUsername: 'kissdrama_test_bot',
+    miniAppShortName: 'watch',
     authSecret: TEST_AUTH_SECRET,
     botMode: 'webhook',
     botWebhookSecret: 'test-webhook-secret-token',
@@ -143,10 +145,17 @@ test('KissDrama REST API end-to-end flow', async (t) => {
     body: JSON.stringify({ initData }),
   });
   assert.equal(authRes.status, 200);
-  const { token, user, mode } = await authRes.json();
+  const { token, user, mode, miniAppLinkBase } = await authRes.json();
   assert.equal(mode, 'telegram');
   assert.equal(user.telegram_id, '777888');
+  assert.equal(miniAppLinkBase, 'https://t.me/kissdrama_test_bot/watch');
   assert.ok(token);
+
+  const appInfoRes = await fetch(`${baseUrl}/api/auth/app-info`);
+  assert.equal(
+    (await appInfoRes.json()).miniAppLinkBase,
+    'https://t.me/kissdrama_test_bot/watch',
+  );
 
   const authHeaders = {
     'Content-Type': 'application/json',

@@ -2,7 +2,7 @@ import { Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
-import { shareShot, triggerHaptic } from '../lib/telegram';
+import { triggerHaptic } from '../lib/telegram';
 import type { Drama, Episode, FeedItem, Lang, User } from '../types';
 import { CommentsDrawer } from './CommentsDrawer';
 import { EpisodeDrawer } from './EpisodeDrawer';
@@ -24,6 +24,7 @@ interface VerticalPlayerProps {
   onOpenDramaDetail: (dramaId: number) => void;
   onJumpToDramaEpisode: (dramaId: number, episodeNumber: number) => void;
   onCommentCountChange: (episodeId: number, totalCount: number) => void;
+  onShareItem: (item: FeedItem) => void;
   onOpenSearch: (initialQuery?: string) => void;
   onOpenDiscover: () => void;
 }
@@ -42,13 +43,13 @@ export function VerticalPlayer({
   onOpenDramaDetail,
   onJumpToDramaEpisode,
   onCommentCountChange,
+  onShareItem,
   onOpenSearch,
   onOpenDiscover,
 }: VerticalPlayerProps) {
   const strings = t(lang);
   const [feedMode, setFeedMode] = useState<'foryou' | 'following'>('foryou');
   const [speedIdx, setSpeedIdx] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerDrama, setDrawerDrama] = useState<Drama | null>(null);
   const [drawerEpisodes, setDrawerEpisodes] = useState<Episode[]>([]);
@@ -170,14 +171,9 @@ export function VerticalPlayer({
     }
   }
 
-  async function handleShare(item: FeedItem) {
-    const title = lang === 'km' ? item.drama_title_km : item.drama_title_en;
-    const ok = await shareShot(title, item.drama_id, item.episode_number);
-    if (ok) {
-      triggerHaptic('success');
-      setToast(strings.copiedLink);
-      window.setTimeout(() => setToast(null), 1800);
-    }
+  function handleShare(item: FeedItem) {
+    triggerHaptic('light');
+    onShareItem(item);
   }
 
   if (loading && feed.length === 0) {
@@ -310,12 +306,6 @@ export function VerticalPlayer({
               </div>
             );
           })}
-        </div>
-      )}
-
-      {toast && (
-        <div className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#1a1a1d] px-4 py-1.5 text-xs font-bold text-white ring-1 ring-white/15 shadow-xl">
-          {toast}
         </div>
       )}
 

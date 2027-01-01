@@ -34,17 +34,25 @@ export async function authenticateTelegram(initData: string): Promise<{
   token: string;
   user: User;
   mode: 'telegram' | 'dev';
+  miniAppLinkBase?: string | null;
 }> {
   const result = await apiFetch<{
     token: string;
     user: User;
     mode: 'telegram' | 'dev';
+    miniAppLinkBase?: string | null;
   }>('/api/auth/telegram', {
     method: 'POST',
     body: JSON.stringify({ initData }),
   });
   setAuthToken(result.token);
   return result;
+}
+
+export function getAppInfo() {
+  return apiFetch<{ miniAppLinkBase: string | null; botUsername: string | null }>(
+    '/api/auth/app-info',
+  );
 }
 
 export function saveNotifyPermission(allowed: boolean) {

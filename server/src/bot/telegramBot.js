@@ -145,6 +145,17 @@ export async function broadcastNewRelease({
   return { sent, failed, total: recipients.length };
 }
 
+export async function fetchBotUsername(botToken) {
+  if (!botToken) return '';
+  try {
+    const data = await callTelegramApi(botToken, 'getMe', {});
+    return data.result?.username || '';
+  } catch (err) {
+    console.warn('[bot] getMe failed:', err.message);
+    return '';
+  }
+}
+
 export async function registerTelegramWebhook({
   botToken,
   webAppUrl,

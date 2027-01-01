@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import {
+  fetchBotUsername,
   registerTelegramWebhook,
   startTelegramBotPoller,
 } from './bot/telegramBot.js';
@@ -12,6 +13,12 @@ import {
 } from './storage/catalogSync.js';
 
 const config = loadConfig();
+if (config.botToken && !config.botUsername) {
+  config.botUsername = await fetchBotUsername(config.botToken);
+  if (config.botUsername) {
+    console.log(`[bot] Resolved bot username: @${config.botUsername}`);
+  }
+}
 const db = initDatabase(config.dbPath);
 
 const existingCount = db.prepare('SELECT COUNT(*) AS cnt FROM dramas').get().cnt;

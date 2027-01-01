@@ -50,6 +50,9 @@ export function loadConfig() {
       process.env.RENDER_EXTERNAL_URL ||
       ''
     ).trim(),
+    miniAppUrl: (process.env.MINIAPP_URL || '').trim(),
+    miniAppShortName: (process.env.MINIAPP_SHORT_NAME || '').trim(),
+    botUsername: (process.env.BOT_USERNAME || '').trim(),
     authSecret,
     botMode: resolveBotMode(),
     botWebhookSecret:
