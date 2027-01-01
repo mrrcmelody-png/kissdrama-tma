@@ -18,10 +18,12 @@ export interface AdminProfile {
   name: string;
   username: string;
   photo_url: string | null;
+  cover_url?: string | null;
   bio: string;
   note: string;
   badge_text?: string;
   chat_cta?: string;
+  following_count?: number;
   followers_count: number;
   likes_base?: number;
   likes_count: number;

@@ -17,6 +17,11 @@ import {
 const AdminModal = lazy(() =>
   import('./components/AdminModal').then((m) => ({ default: m.AdminModal })),
 );
+const AdminProfileModal = lazy(() =>
+  import('./components/AdminProfileModal').then((m) => ({
+    default: m.AdminProfileModal,
+  })),
+);
 const DiscoverView = lazy(() =>
   import('./components/DiscoverView').then((m) => ({ default: m.DiscoverView })),
 );
@@ -114,6 +119,7 @@ export function App() {
 
   const [detailDramaId, setDetailDramaId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [creatorProfileOpen, setCreatorProfileOpen] = useState(false);
   const [adminInitialView, setAdminInitialView] = useState<'list' | 'newDrama' | 'profile'>('list');
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(() =>
@@ -511,6 +517,10 @@ export function App() {
               onToggleLike={handleToggleLike}
               onToggleFavorite={handleToggleFavorite}
               onOpenDramaDetail={(id) => setDetailDramaId(id)}
+              onOpenCreatorProfile={() => {
+                triggerHaptic('light');
+                setCreatorProfileOpen(true);
+              }}
               onJumpToDramaEpisode={(dramaId, epNum) =>
                 jumpToDramaEpisode(dramaId, epNum, 0)
               }
@@ -695,6 +705,29 @@ export function App() {
             episodeNumber={shareTarget?.episodeNumber || 1}
             miniAppLinkBase={miniAppLinkBase}
             onClose={() => setShareTarget(null)}
+          />
+        )}
+
+        {/* TikTok Creator / Admin Profile Modal (opened by swiping past last photo or tapping avatar) */}
+        {creatorProfileOpen && (
+          <AdminProfileModal
+            open={creatorProfileOpen}
+            lang={lang}
+            user={user}
+            adminProfile={adminProfile}
+            feed={feed}
+            currentEpisodeId={feed[activeIndex]?.id ?? null}
+            onClose={() => setCreatorProfileOpen(false)}
+            onFollowAlerts={handleEnableFollowAlerts}
+            onShare={() => {
+              const first = feed[activeIndex] || feed[0];
+              setShareTarget({
+                title: adminProfile?.name || strings.appName,
+                dramaId: first?.drama_id ?? 0,
+                episodeNumber: first?.episode_number ?? 1,
+              });
+            }}
+            onPlayEpisode={jumpToDramaEpisode}
           />
         )}
 

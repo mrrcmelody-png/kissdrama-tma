@@ -297,16 +297,19 @@ export function getAdminPublicProfile(db, config) {
     100_000,
     Number(saved.followers_count) || 128_400,
   );
+  const followingCount = Math.max(0, Number(saved.following_count) || 84);
   const likesBase = Math.max(0, Number(saved.likes_base) || 158_000);
 
   return {
     name: String(saved.name || 'ផួង ស្រីលីន').trim(),
     username: handle,
     photo_url: saved.photo_url || tgAdminUser?.photo_url || '/posters/admin-avatar.jpg',
+    cover_url: saved.cover_url || '/posters/crimson-moon.svg',
     bio: String(saved.bio || 'ឆាតមកបងៗ 🌹🦋🍒').trim(),
     note: String(saved.note || 'ឆាតមកអូន 😘').trim(),
     badge_text: String(saved.badge_text || 'ស្គាល់គ្នា').trim(),
     chat_cta: String(saved.chat_cta || 'ឆាតមក Admin').trim(),
+    following_count: followingCount,
     followers_count: baseFollowers + (notifyRow?.cnt || 0),
     likes_base: likesBase,
     likes_count: likesBase + (likesRow?.total || 0),
@@ -351,6 +354,10 @@ export function saveAdminPublicProfile(db, input) {
       typeof input.photo_url === 'string'
         ? input.photo_url.trim().slice(0, 200_000)
         : existing.photo_url || '',
+    cover_url:
+      typeof input.cover_url === 'string'
+        ? input.cover_url.trim().slice(0, 200_000)
+        : existing.cover_url || '',
     bio:
       typeof input.bio === 'string'
         ? input.bio.trim().slice(0, 140)
@@ -367,6 +374,9 @@ export function saveAdminPublicProfile(db, input) {
       typeof input.chat_cta === 'string'
         ? input.chat_cta.trim().slice(0, 40)
         : existing.chat_cta || '',
+    following_count: Number.isFinite(Number(input.following_count))
+      ? Math.max(0, Math.floor(Number(input.following_count)))
+      : existing.following_count ?? 84,
     followers_count: Number.isFinite(Number(input.followers_count))
       ? Math.max(100_000, Math.floor(Number(input.followers_count)))
       : existing.followers_count || 128_400,

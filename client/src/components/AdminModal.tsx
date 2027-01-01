@@ -57,10 +57,12 @@ export function AdminModal({
   const [profName, setProfName] = useState('ផួង ស្រីលីន');
   const [profChatUrl, setProfChatUrl] = useState('https://t.me/EE_LinFaa');
   const [profPhotoUrl, setProfPhotoUrl] = useState('/posters/admin-avatar.jpg');
+  const [profCoverUrl, setProfCoverUrl] = useState('/posters/crimson-moon.svg');
   const [profBio, setProfBio] = useState('ឆាតមកបងៗ 🌹🦋🍒');
   const [profNote, setProfNote] = useState('ឆាតមកអូន 😘');
   const [profBadgeText, setProfBadgeText] = useState('ស្គាល់គ្នា');
   const [profChatCta, setProfChatCta] = useState('ឆាតមក Admin');
+  const [profFollowing, setProfFollowing] = useState(84);
   const [profFollowers, setProfFollowers] = useState(128400);
   const [profLikesBase, setProfLikesBase] = useState(158000);
 
@@ -110,10 +112,12 @@ export function AdminModal({
                 : 'https://t.me/EE_LinFaa'),
           );
           setProfPhotoUrl(res.adminProfile.photo_url || '/posters/admin-avatar.jpg');
+          setProfCoverUrl(res.adminProfile.cover_url || '/posters/crimson-moon.svg');
           setProfBio(res.adminProfile.bio || 'ឆាតមកបងៗ 🌹🦋🍒');
           setProfNote(res.adminProfile.note || 'ឆាតមកអូន 😘');
           setProfBadgeText(res.adminProfile.badge_text || 'ស្គាល់គ្នា');
           setProfChatCta(res.adminProfile.chat_cta || 'ឆាតមក Admin');
+          setProfFollowing(res.adminProfile.following_count ?? 84);
           setProfFollowers(res.adminProfile.followers_count || 128400);
           setProfLikesBase(res.adminProfile.likes_base ?? 158000);
         }
@@ -279,16 +283,17 @@ export function AdminModal({
 
   async function handleR2Upload(
     file: File | undefined,
-    folder: 'posters' | 'videos' | 'adminPhoto',
+    folder: 'posters' | 'videos' | 'adminPhoto' | 'adminCover',
   ) {
     if (!file) return;
     setBusy(true);
     setUploadPct(0);
     setMessage(null);
     try {
-      if (folder === 'adminPhoto' && !r2Configured) {
+      if ((folder === 'adminPhoto' || folder === 'adminCover') && !r2Configured) {
         const dataUrl = await compressImageToDataUrl(file);
-        setProfPhotoUrl(dataUrl);
+        if (folder === 'adminCover') setProfCoverUrl(dataUrl);
+        else setProfPhotoUrl(dataUrl);
         setMessage('Photo ready! Click Save Admin Profile to apply.');
         return;
       }
@@ -305,6 +310,9 @@ export function AdminModal({
       } else if (folder === 'adminPhoto') {
         setProfPhotoUrl(publicUrl);
         setMessage('Admin photo uploaded to Cloudflare R2! Click Save Admin Profile.');
+      } else if (folder === 'adminCover') {
+        setProfCoverUrl(publicUrl);
+        setMessage('Admin cover uploaded to Cloudflare R2! Click Save Admin Profile.');
       } else {
         setEpVideoUrl(publicUrl);
         setMessage('Video uploaded to Cloudflare R2!');
@@ -327,10 +335,12 @@ export function AdminModal({
           name: profName.trim() || 'ផួង ស្រីលីន',
           chat_url: profChatUrl.trim() || 'https://t.me/EE_LinFaa',
           photo_url: profPhotoUrl.trim(),
+          cover_url: profCoverUrl.trim(),
           bio: profBio.trim(),
           note: profNote.trim(),
           badge_text: profBadgeText.trim(),
           chat_cta: profChatCta.trim(),
+          following_count: Math.max(0, Number(profFollowing) || 0),
           followers_count: Math.max(100_000, Number(profFollowers) || 128_400),
           likes_base: Math.max(0, Number(profLikesBase) || 0),
         },
@@ -574,10 +584,49 @@ export function AdminModal({
                     />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-white/75">
+                    Cover Background URL (រូបភាព Cover ខាងក្រោយ)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={profCoverUrl}
+                      onChange={(e) => setProfCoverUrl(e.target.value)}
+                      placeholder="https://... (Cover Banner)"
+                      className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                    />
+                    <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
+                      <Upload className="h-3.5 w-3.5 text-[#20D5EC]" />
+                      <span>Upload</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={busy}
+                        onChange={(e) => {
+                          handleR2Upload(e.target.files?.[0], 'adminCover');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-white/75">
-                      Followers (100K+)
+                      Following
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={profFollowing}
+                      onChange={(e) => setProfFollowing(Number(e.target.value))}
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      Followers
                     </label>
                     <input
                       type="number"
@@ -589,7 +638,7 @@ export function AdminModal({
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-bold text-white/75">
-                      Likes Base (ចំនួនចូលចិត្ត)
+                      Likes Base
                     </label>
                     <input
                       type="number"

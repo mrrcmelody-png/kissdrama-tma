@@ -22,6 +22,7 @@ interface VerticalPlayerProps {
   onToggleLike: (item: FeedItem, forceLike?: boolean) => void;
   onToggleFavorite: (dramaId: number) => void;
   onOpenDramaDetail: (dramaId: number) => void;
+  onOpenCreatorProfile: () => void;
   onJumpToDramaEpisode: (dramaId: number, episodeNumber: number) => void;
   onCommentCountChange: (episodeId: number, totalCount: number) => void;
   onShareItem: (item: FeedItem) => void;
@@ -41,6 +42,7 @@ export function VerticalPlayer({
   onToggleLike,
   onToggleFavorite,
   onOpenDramaDetail,
+  onOpenCreatorProfile,
   onJumpToDramaEpisode,
   onCommentCountChange,
   onShareItem,
@@ -453,6 +455,7 @@ export function VerticalPlayer({
                   onOpenEpisodes={(dramaId) => handleOpenEpisodes(dramaId)}
                   onOpenComments={(ep) => setCommentsEpisodeId(ep.id)}
                   onOpenDramaDetail={onOpenDramaDetail}
+                  onOpenCreatorProfile={onOpenCreatorProfile}
                   onShare={handleShare}
                   onEnded={goNext}
                   onProgress={(ep, sec) => {

@@ -18,6 +18,7 @@ interface VideoSlideProps {
   onOpenEpisodes: (dramaId: number, currentEpNumber: number) => void;
   onOpenComments: (item: FeedItem) => void;
   onOpenDramaDetail: (dramaId: number) => void;
+  onOpenCreatorProfile: () => void;
   onShare: (item: FeedItem) => void;
   onEnded: () => void;
   onProgress: (item: FeedItem, seconds: number) => void;
@@ -37,6 +38,7 @@ export function VideoSlide({
   onOpenEpisodes,
   onOpenComments,
   onOpenDramaDetail,
+  onOpenCreatorProfile,
   onShare,
   onEnded,
   onProgress,
@@ -293,8 +295,10 @@ export function VideoSlide({
     }, 240);
   }
 
+  const [swipeEndHint, setSwipeEndHint] = useState(false);
+
   function handlePhotoTouchStart(e: React.TouchEvent) {
-    if (!isPhotoPost || photos.length <= 1) return;
+    if (!isPhotoPost || photos.length === 0) return;
     if (photoRafRef.current !== null) {
       cancelAnimationFrame(photoRafRef.current);
       photoRafRef.current = null;
@@ -304,10 +308,11 @@ export function VideoSlide({
     photoStartTimeRef.current = Date.now();
     photoAxisRef.current = null;
     photoOffsetRef.current = 0;
+    setSwipeEndHint(false);
   }
 
   function handlePhotoTouchMove(e: React.TouchEvent) {
-    if (photoStartXRef.current === null || !isPhotoPost || photos.length <= 1) return;
+    if (photoStartXRef.current === null || !isPhotoPost || photos.length === 0) return;
     const dx = e.touches[0].clientX - photoStartXRef.current;
     const dy = e.touches[0].clientY - photoStartYRef.current;
     if (photoAxisRef.current === null) {
@@ -318,7 +323,8 @@ export function VideoSlide({
 
     const atLeft = photoIndex === 0 && dx > 0;
     const atRight = photoIndex >= photos.length - 1 && dx < 0;
-    photoOffsetRef.current = atLeft || atRight ? dx * 0.25 : dx;
+    setSwipeEndHint(atRight && dx < -20);
+    photoOffsetRef.current = atLeft || atRight ? dx * 0.35 : dx;
     if (photoRafRef.current === null) {
       photoRafRef.current = requestAnimationFrame(() => {
         photoRafRef.current = null;
@@ -340,6 +346,7 @@ export function VideoSlide({
     const elapsed = Date.now() - photoStartTimeRef.current;
     photoStartXRef.current = null;
     photoAxisRef.current = null;
+    setSwipeEndHint(false);
 
     if (axis !== 'x') {
       applyPhotoTransform(photoIndex, 0, true);
@@ -348,10 +355,16 @@ export function VideoSlide({
 
     const w = photoStageRef.current?.clientWidth || 320;
     const isSwipe = Math.abs(dx) >= Math.min(56, w * 0.16) || (Math.abs(dx) >= 18 && elapsed < 240);
-    if (isSwipe && dx > 0 && photoIndex < photos.length - 1) {
-      const next = photoIndex + 1;
-      applyPhotoTransform(next, 0, true);
-      setPhotoIndex(next);
+    if (isSwipe && dx > 0) {
+      if (photoIndex < photos.length - 1) {
+        const next = photoIndex + 1;
+        applyPhotoTransform(next, 0, true);
+        setPhotoIndex(next);
+      } else {
+        // Swiped past the last photo -> smoothly open Admin Profile!
+        applyPhotoTransform(photoIndex, 0, true);
+        onOpenCreatorProfile();
+      }
     } else if (isSwipe && dx < 0 && photoIndex > 0) {
       const prev = photoIndex - 1;
       applyPhotoTransform(prev, 0, true);
@@ -411,6 +424,13 @@ export function VideoSlide({
           {photos.length > 1 && (
             <div className="pointer-events-none absolute top-16 right-3.5 z-30 rounded-full bg-black/50 px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-white backdrop-blur-xs">
               {photoIndex + 1} / {photos.length}
+            </div>
+          )}
+
+          {/* Pull past last photo hint */}
+          {swipeEndHint && (
+            <div className="pointer-events-none absolute top-1/2 right-3 z-30 -translate-y-1/2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-extrabold text-black shadow-lg">
+              Profile Admin →
             </div>
           )}
 
@@ -565,11 +585,11 @@ export function VideoSlide({
         onClick={(e) => e.stopPropagation()}
         className="absolute right-2.5 bottom-4 z-30 flex flex-col items-center gap-4"
       >
-        {/* Drama Avatar with Cyan/Blue Gradient Story Ring + Pink (+) Badge */}
+        {/* Creator / Drama Avatar -> opens Creator Admin Profile */}
         <div className="relative mb-1.5">
           <button
             type="button"
-            onClick={() => onOpenDramaDetail(item.drama_id)}
+            onClick={onOpenCreatorProfile}
             className="block rounded-full bg-gradient-to-tr from-[#0099ff] via-[#25F4EE] to-[#20e89e] p-[2.5px] shadow-lg active:scale-95"
             title={dramaTitle}
           >

@@ -238,10 +238,12 @@ export function adminUpdateProfile(
     username?: string;
     chat_url?: string;
     photo_url?: string;
+    cover_url?: string;
     bio?: string;
     note?: string;
     badge_text?: string;
     chat_cta?: string;
+    following_count?: number;
     followers_count?: number;
     likes_base?: number;
   },
