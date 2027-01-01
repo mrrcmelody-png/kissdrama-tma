@@ -110,7 +110,10 @@ export function createEpisodesRouter(
         stream_type: photoUrls.length > 0 ? 'photo' : row.stream_type,
         show_on_profile:
           row.show_on_profile === undefined ? true : Boolean(row.show_on_profile),
+        show_on_discover:
+          row.show_on_discover === undefined ? true : Boolean(row.show_on_discover),
         is_pinned: Boolean(row.is_pinned),
+        discover_tab: row.discover_tab || '',
         search_tag: row.search_tag || '',
         real_views_count: (row.real_views_count ?? 0) + pending,
         is_liked: likedSet.has(row.id),

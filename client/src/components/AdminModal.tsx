@@ -70,6 +70,8 @@ export function AdminModal({
   const [profFollowing, setProfFollowing] = useState(84);
   const [profFollowers, setProfFollowers] = useState(128400);
   const [profLikesBase, setProfLikesBase] = useState(158000);
+  const [discoverTabs, setDiscoverTabs] = useState<string[]>([]);
+  const [newDiscoverTab, setNewDiscoverTab] = useState('');
 
   // New Drama Form
   const [titleKm, setTitleKm] = useState('');
@@ -95,7 +97,9 @@ export function AdminModal({
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
   const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
   const [epShowOnProfile, setEpShowOnProfile] = useState(true);
+  const [epShowOnDiscover, setEpShowOnDiscover] = useState(true);
   const [epIsPinned, setEpIsPinned] = useState(false);
+  const [epDiscoverTab, setEpDiscoverTab] = useState('');
   const [epSearchTag, setEpSearchTag] = useState('');
   const [epDuration, setEpDuration] = useState(60);
 
@@ -129,6 +133,7 @@ export function AdminModal({
           setProfFollowing(res.adminProfile.following_count ?? 84);
           setProfFollowers(res.adminProfile.followers_count || 128400);
           setProfLikesBase(res.adminProfile.likes_base ?? 158000);
+          setDiscoverTabs(res.adminProfile.discover_tabs || []);
         }
       })
       .catch(() => setCanManage(false));
@@ -212,17 +217,23 @@ export function AdminModal({
           thumbnail_url: epPostKind === 'video' && epThumbUrl.trim() ? epThumbUrl.trim() : undefined,
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
           show_on_profile: epShowOnProfile,
+          show_on_discover: epShowOnDiscover,
           is_pinned: epIsPinned,
+          discover_tab: epDiscoverTab.trim(),
           search_tag: epSearchTag.trim(),
           duration_sec: epPostKind === 'photo' ? 15 : epDuration,
           notify_users: notifyUsers,
         },
         adminKey || undefined,
       );
+      if (epDiscoverTab.trim() && !discoverTabs.includes(epDiscoverTab.trim())) {
+        setDiscoverTabs((prev) => [...prev, epDiscoverTab.trim()]);
+      }
       setEpTitleKm('');
       setEpTitleEn('');
       setEpCaption('');
       setEpSearchTag('');
+      setEpDiscoverTab('');
       setEpVideoUrl('');
       setEpThumbUrl('');
       setEpPhotoUrls([]);
@@ -403,6 +414,7 @@ export function AdminModal({
           following_count: Math.max(0, Number(profFollowing) || 0),
           followers_count: Math.max(100_000, Number(profFollowers) || 128_400),
           likes_base: Math.max(0, Number(profLikesBase) || 0),
+          discover_tabs: discoverTabs,
         },
         adminKey || undefined,
       );
@@ -459,6 +471,69 @@ export function AdminModal({
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleDiscoverVisibility(ep: Episode) {
+    if (!selectedDrama) return;
+    const nextVal = ep.show_on_discover === false;
+    setBusy(true);
+    try {
+      await adminUpdateEpisodeFlags(
+        ep.id,
+        { show_on_discover: nextVal },
+        adminKey || undefined,
+      );
+      setEpisodes((prev) =>
+        prev.map((row) =>
+          row.id === ep.id ? { ...row, show_on_discover: nextVal } : row,
+        ),
+      );
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to update');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAddCustomDiscoverTab() {
+    const label = newDiscoverTab.trim().slice(0, 30);
+    if (!label) return;
+    const next = Array.from(new Set([...discoverTabs, label])).slice(0, 15);
+    setBusy(true);
+    setMessage(null);
+    try {
+      const res = await adminUpdateProfile(
+        { discover_tabs: next },
+        adminKey || undefined,
+      );
+      setDiscoverTabs(res.adminProfile.discover_tabs || next);
+      setEpDiscoverTab(label);
+      setNewDiscoverTab('');
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to add tab');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRemoveCustomDiscoverTab(tabName: string) {
+    const next = discoverTabs.filter((t) => t !== tabName);
+    setBusy(true);
+    try {
+      const res = await adminUpdateProfile(
+        { discover_tabs: next },
+        adminKey || undefined,
+      );
+      setDiscoverTabs(res.adminProfile.discover_tabs || next);
+      if (epDiscoverTab === tabName) setEpDiscoverTab('');
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to remove tab');
     } finally {
       setBusy(false);
     }
@@ -1193,6 +1268,80 @@ export function AdminModal({
                     placeholder="Search លើ Comment (ទុកទទេបើមិនចង់ដាក់)"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
+                  <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-white/80">
+                        Tab ក្នុងផ្ទាំង រកមើល (Discover Category)
+                      </span>
+                      {epDiscoverTab && (
+                        <button
+                          type="button"
+                          onClick={() => setEpDiscoverTab('')}
+                          className="text-[10px] font-semibold text-white/50 hover:text-white"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEpDiscoverTab('')}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                          epDiscoverTab === ''
+                            ? 'bg-white text-black'
+                            : 'bg-white/10 text-white/70'
+                        }`}
+                      >
+                        ទូទៅ (ទាំងអស់)
+                      </button>
+                      {discoverTabs.map((tabName) => {
+                        const selected = epDiscoverTab === tabName;
+                        return (
+                          <span
+                            key={tabName}
+                            className={`inline-flex items-center gap-1 rounded-full pl-2.5 pr-1.5 py-1 text-[11px] font-semibold ${
+                              selected
+                                ? 'bg-[#FE2C55] text-white'
+                                : 'bg-white/10 text-white/80'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setEpDiscoverTab(tabName)}
+                            >
+                              {tabName}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleRemoveCustomDiscoverTab(tabName)}
+                              aria-label={`Remove ${tabName}`}
+                              className="rounded-full p-0.5 text-white/70 hover:bg-black/25 hover:text-white"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        value={newDiscoverTab}
+                        onChange={(e) => setNewDiscoverTab(e.target.value)}
+                        placeholder="បន្ថែមឈ្មោះ Tab ថ្មី (ឧ. ក្ដៅសាច់, VIP...)"
+                        className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-[11px] text-white outline-none placeholder:text-white/40"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || !newDiscoverTab.trim()}
+                        onClick={handleAddCustomDiscoverTab}
+                        className="shrink-0 rounded-lg bg-white/15 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/25 disabled:opacity-40"
+                      >
+                        + Add Tab
+                      </button>
+                    </div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-4">
                     <label className="flex items-center gap-2 text-xs font-semibold text-[#20D5EC]">
                       <input
@@ -1202,6 +1351,15 @@ export function AdminModal({
                         className="accent-[#20D5EC]"
                       />
                       <span>Add to profile (បង្ហាញក្នុង Profile Admin)</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-amber-300">
+                      <input
+                        type="checkbox"
+                        checked={epShowOnDiscover}
+                        onChange={(e) => setEpShowOnDiscover(e.target.checked)}
+                        className="accent-amber-400"
+                      />
+                      <span>Add to រកមើល (បង្ហាញក្នុង Discover)</span>
                     </label>
                     <label className="flex items-center gap-2 text-xs font-semibold text-[#FE2C55]">
                       <input
@@ -1243,10 +1401,12 @@ export function AdminModal({
                           {lang === 'km' ? ep.title_km : ep.title_en}
                         </p>
                         <p className="truncate text-[10px] text-white/50">
-                          {ep.stream_type.toUpperCase()} • {ep.real_views_count ?? 0} real views • {ep.video_url}
+                          {ep.stream_type.toUpperCase()}
+                          {ep.discover_tab ? ` • Tab: ${ep.discover_tab}` : ''} •{' '}
+                          {ep.real_views_count ?? 0} real views • {ep.video_url}
                         </p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
                         <button
                           type="button"
                           disabled={busy}
@@ -1258,6 +1418,18 @@ export function AdminModal({
                           }`}
                         >
                           {ep.is_pinned ? '📌 Pinned' : 'Pin'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleToggleDiscoverVisibility(ep)}
+                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+                            ep.show_on_discover !== false
+                              ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40'
+                              : 'bg-white/10 text-white/55'
+                          }`}
+                        >
+                          {ep.show_on_discover !== false ? '✓ រកមើល' : '+ រកមើល'}
                         </button>
                         <button
                           type="button"

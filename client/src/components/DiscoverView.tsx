@@ -2,6 +2,7 @@ import {
   ChevronLeft,
   Copy,
   Heart,
+  Plus,
   Search,
   Shuffle,
   Volume2,
@@ -17,7 +18,7 @@ import {
 import { getWatchedEpisodeIds, markEpisodeWatched } from '../lib/watched';
 import type { AdminProfile, Drama, FeedItem, Lang } from '../types';
 
-type DiscoverFilterTab = 'top' | 'videos' | 'photos' | 'series';
+type DiscoverFilterTab = string;
 
 interface DiscoverViewProps {
   feed: FeedItem[];
@@ -25,8 +26,10 @@ interface DiscoverViewProps {
   adminProfile: AdminProfile | null;
   lang: Lang;
   loading: boolean;
+  isAdmin?: boolean;
   onBackHome: () => void;
   onOpenCreatorProfile: () => void;
+  onAdminAdd?: () => void;
   onOpenDrama: (dramaId: number) => void;
   onPlayEpisode: (dramaId: number, episodeNumber?: number, resumeSec?: number) => void;
 }
@@ -50,8 +53,10 @@ export function DiscoverView({
   adminProfile,
   lang,
   loading,
+  isAdmin = false,
   onBackHome,
   onOpenCreatorProfile,
+  onAdminAdd,
   onOpenDrama,
   onPlayEpisode,
 }: DiscoverViewProps) {
@@ -78,15 +83,47 @@ export function DiscoverView({
   const adminChatUrl =
     adminProfile?.chat_url || `https://t.me/${adminHandle}`;
 
+  const customTabs = useMemo(() => {
+    const reserved = new Set(['top', 'videos', 'photos', 'series']);
+    const list: string[] = [];
+    const seen = new Set<string>();
+    for (const tabName of adminProfile?.discover_tabs || []) {
+      const clean = tabName.trim();
+      if (clean && !reserved.has(clean.toLowerCase()) && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    for (const item of feed) {
+      if (item.show_on_discover === false) continue;
+      const clean = (item.discover_tab || '').trim();
+      if (clean && !reserved.has(clean.toLowerCase()) && !seen.has(clean)) {
+        seen.add(clean);
+        list.push(clean);
+      }
+    }
+    return list;
+  }, [adminProfile?.discover_tabs, feed]);
+
   // Build randomized, non-repeating list prioritizing UNWATCHED posts first
   const randomizedItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matched = feed.filter((item) => {
+      if (item.show_on_discover === false) return false;
       const isPhoto =
         (item.photo_urls && item.photo_urls.length > 0) ||
         item.stream_type === 'photo';
       if (filterTab === 'videos' && isPhoto) return false;
       if (filterTab === 'photos' && !isPhoto) return false;
+      if (
+        filterTab !== 'top' &&
+        filterTab !== 'videos' &&
+        filterTab !== 'photos' &&
+        filterTab !== 'series' &&
+        (item.discover_tab || '').trim() !== filterTab
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         item.title_en.toLowerCase().includes(q) ||
@@ -95,7 +132,8 @@ export function DiscoverView({
         item.drama_title_km.toLowerCase().includes(q) ||
         item.caption_en.toLowerCase().includes(q) ||
         item.caption_km.toLowerCase().includes(q) ||
-        item.drama_genre.toLowerCase().includes(q)
+        item.drama_genre.toLowerCase().includes(q) ||
+        (item.discover_tab || '').toLowerCase().includes(q)
       );
     });
 
@@ -178,17 +216,16 @@ export function DiscoverView({
             </div>
           </div>
 
-          {/* TikTok Horizontal Tabs: Top | Videos | Photos | Series + Shuffle */}
+          {/* TikTok Horizontal Tabs: Top | Videos | Photos | Series | Custom + Shuffle */}
           <div className="flex items-center justify-between border-b border-neutral-200 px-3">
-            <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
-              {(
-                [
-                  ['top', lang === 'km' ? 'ទាំងអស់' : 'Top'],
-                  ['videos', lang === 'km' ? 'វីដេអូ' : 'Videos'],
-                  ['photos', lang === 'km' ? 'រូបភាព' : 'Photos'],
-                  ['series', lang === 'km' ? 'រឿងភាគ' : 'Series'],
-                ] as const
-              ).map(([key, label]) => {
+            <div className="flex min-w-0 flex-1 items-center gap-5 overflow-x-auto no-scrollbar pr-2">
+              {[
+                ['top', lang === 'km' ? 'ទាំងអស់' : 'Top'],
+                ['videos', lang === 'km' ? 'វីដេអូ' : 'Videos'],
+                ['photos', lang === 'km' ? 'រូបភាព' : 'Photos'],
+                ['series', lang === 'km' ? 'រឿងភាគ' : 'Series'],
+                ...customTabs.map((ct): [string, string] => [ct, ct]),
+              ].map(([key, label]) => {
                 const active = filterTab === key;
                 return (
                   <button
@@ -211,15 +248,30 @@ export function DiscoverView({
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={handleReshuffle}
-              title="Random"
-              className="ml-2 flex shrink-0 items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-bold text-neutral-700 active:scale-95"
-            >
-              <Shuffle className="h-3 w-3 text-[#FE2C55]" />
-              <span>{lang === 'km' ? 'ប្ដូរថ្មី' : 'Shuffle'}</span>
-            </button>
+            <div className="ml-1 flex shrink-0 items-center gap-1.5">
+              {isAdmin && onAdminAdd && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onAdminAdd();
+                  }}
+                  className="flex shrink-0 items-center gap-0.5 rounded-full bg-black px-2.5 py-1 text-[11px] font-bold text-white active:scale-95"
+                >
+                  <Plus className="h-3 w-3 stroke-[2.5]" />
+                  <span>Add</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleReshuffle}
+                title="Random"
+                className="flex shrink-0 items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-bold text-neutral-700 active:scale-95"
+              >
+                <Shuffle className="h-3 w-3 text-[#FE2C55]" />
+                <span>{lang === 'km' ? 'ប្ដូរថ្មី' : 'Shuffle'}</span>
+              </button>
+            </div>
           </div>
         </div>
 

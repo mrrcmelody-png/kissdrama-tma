@@ -337,7 +337,10 @@ export function createAdminRouter(db, config, store = null) {
         : drama.poster_url;
     const showOnProfile =
       body.show_on_profile === false || body.show_on_profile === 0 ? 0 : 1;
+    const showOnDiscover =
+      body.show_on_discover === false || body.show_on_discover === 0 ? 0 : 1;
     const isPinned = body.is_pinned ? 1 : 0;
+    const discoverTab = String(body.discover_tab || '').trim().slice(0, 30);
     const searchTag = String(body.search_tag || '').trim().slice(0, 120);
     const durationSec = Math.max(5, Number(body.duration_sec) || 60);
 
@@ -347,9 +350,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, is_pinned, search_tag,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, is_pinned, discover_tab, search_tag,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -362,7 +365,9 @@ export function createAdminRouter(db, config, store = null) {
           dbStreamType,
           JSON.stringify(photoUrls),
           showOnProfile,
+          showOnDiscover,
           isPinned,
+          discoverTab,
           searchTag,
           thumbUrl,
           durationSec,
@@ -373,6 +378,18 @@ export function createAdminRouter(db, config, store = null) {
       ).run(dramaId, dramaId);
       db.exec('COMMIT');
 
+      if (discoverTab) {
+        const currentProfile = getAdminPublicProfile(db, config);
+        const existingTabs = Array.isArray(currentProfile.discover_tabs)
+          ? currentProfile.discover_tabs
+          : [];
+        if (!existingTabs.includes(discoverTab)) {
+          saveAdminPublicProfile(db, {
+            discover_tabs: [...existingTabs, discoverTab],
+          });
+        }
+      }
+
       const rawEpisode = db
         .prepare('SELECT * FROM episodes WHERE id = ?')
         .get(Number(info.lastInsertRowid));
@@ -381,7 +398,12 @@ export function createAdminRouter(db, config, store = null) {
         photo_urls: photoUrls,
         stream_type: isPhotoPost ? 'photo' : rawEpisode.stream_type,
         show_on_profile: Boolean(rawEpisode.show_on_profile),
+        show_on_discover:
+          rawEpisode.show_on_discover === undefined
+            ? true
+            : Boolean(rawEpisode.show_on_discover),
         is_pinned: Boolean(rawEpisode.is_pinned),
+        discover_tab: rawEpisode.discover_tab || '',
         real_views_count: rawEpisode.real_views_count ?? 0,
       };
       store?.invalidateCatalog();
@@ -407,7 +429,9 @@ export function createAdminRouter(db, config, store = null) {
       return res.status(400).json({ error: 'Invalid episode id' });
     }
     const ep = db
-      .prepare('SELECT id, show_on_profile, is_pinned FROM episodes WHERE id = ?')
+      .prepare(
+        'SELECT id, show_on_profile, show_on_discover, is_pinned, discover_tab FROM episodes WHERE id = ?',
+      )
       .get(episodeId);
     if (!ep) {
       return res.status(404).json({ error: 'Episode not found' });
@@ -418,12 +442,22 @@ export function createAdminRouter(db, config, store = null) {
           ? 1
           : 0
         : ep.show_on_profile;
+    const nextDiscover =
+      typeof req.body?.show_on_discover === 'boolean'
+        ? req.body.show_on_discover
+          ? 1
+          : 0
+        : ep.show_on_discover;
     const nextPinned =
       typeof req.body?.is_pinned === 'boolean'
         ? req.body.is_pinned
           ? 1
           : 0
         : ep.is_pinned;
+    const nextDiscoverTab =
+      typeof req.body?.discover_tab === 'string'
+        ? req.body.discover_tab.trim().slice(0, 30)
+        : ep.discover_tab || '';
     const rawThumb =
       typeof req.body?.thumbnail_url === 'string'
         ? req.body.thumbnail_url.trim()
@@ -433,12 +467,23 @@ export function createAdminRouter(db, config, store = null) {
     }
     if (rawThumb) {
       db.prepare(
-        'UPDATE episodes SET show_on_profile = ?, is_pinned = ?, thumbnail_url = ? WHERE id = ?',
-      ).run(nextProfile, nextPinned, rawThumb, episodeId);
+        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, is_pinned = ?, discover_tab = ?, thumbnail_url = ? WHERE id = ?',
+      ).run(nextProfile, nextDiscover, nextPinned, nextDiscoverTab, rawThumb, episodeId);
     } else {
       db.prepare(
-        'UPDATE episodes SET show_on_profile = ?, is_pinned = ? WHERE id = ?',
-      ).run(nextProfile, nextPinned, episodeId);
+        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, is_pinned = ?, discover_tab = ? WHERE id = ?',
+      ).run(nextProfile, nextDiscover, nextPinned, nextDiscoverTab, episodeId);
+    }
+    if (nextDiscoverTab) {
+      const currentProfile = getAdminPublicProfile(db, config);
+      const existingTabs = Array.isArray(currentProfile.discover_tabs)
+        ? currentProfile.discover_tabs
+        : [];
+      if (!existingTabs.includes(nextDiscoverTab)) {
+        saveAdminPublicProfile(db, {
+          discover_tabs: [...existingTabs, nextDiscoverTab],
+        });
+      }
     }
     store?.invalidateCatalog();
     triggerR2Sync();
@@ -446,7 +491,9 @@ export function createAdminRouter(db, config, store = null) {
       ok: true,
       id: episodeId,
       show_on_profile: Boolean(nextProfile),
+      show_on_discover: Boolean(nextDiscover),
       is_pinned: Boolean(nextPinned),
+      discover_tab: nextDiscoverTab,
     });
   });
 

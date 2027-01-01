@@ -246,6 +246,7 @@ export function adminUpdateProfile(
     following_count?: number;
     followers_count?: number;
     likes_base?: number;
+    discover_tabs?: string[];
   },
   adminKey?: string,
 ) {
@@ -361,7 +362,9 @@ export function adminAddEpisode(
     thumbnail_url?: string;
     photo_urls?: string[];
     show_on_profile?: boolean;
+    show_on_discover?: boolean;
     is_pinned?: boolean;
+    discover_tab?: string;
     search_tag?: string;
     duration_sec: number;
     notify_users?: boolean;
@@ -387,14 +390,21 @@ export function adminDeleteEpisode(episodeId: number, adminKey?: string) {
 
 export function adminUpdateEpisodeFlags(
   episodeId: number,
-  flags: { show_on_profile?: boolean; is_pinned?: boolean },
+  flags: {
+    show_on_profile?: boolean;
+    show_on_discover?: boolean;
+    is_pinned?: boolean;
+    discover_tab?: string;
+  },
   adminKey?: string,
 ) {
   return apiFetch<{
     ok: boolean;
     id: number;
     show_on_profile: boolean;
+    show_on_discover: boolean;
     is_pinned: boolean;
+    discover_tab: string;
   }>(`/api/admin/episodes/${episodeId}`, {
     method: 'PATCH',
     headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,

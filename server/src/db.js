@@ -69,7 +69,9 @@ export function initDatabase(dbPath) {
       stream_type TEXT NOT NULL DEFAULT 'mp4' CHECK (stream_type IN ('mp4', 'hls')),
       photo_urls TEXT NOT NULL DEFAULT '[]',
       show_on_profile INTEGER NOT NULL DEFAULT 1,
+      show_on_discover INTEGER NOT NULL DEFAULT 1,
       is_pinned INTEGER NOT NULL DEFAULT 0,
+      discover_tab TEXT NOT NULL DEFAULT '',
       search_tag TEXT NOT NULL DEFAULT '',
       thumbnail_url TEXT NOT NULL,
       duration_sec INTEGER NOT NULL DEFAULT 60,
@@ -172,8 +174,14 @@ export function initDatabase(dbPath) {
   if (!epCols.some((c) => c.name === 'show_on_profile')) {
     db.exec('ALTER TABLE episodes ADD COLUMN show_on_profile INTEGER NOT NULL DEFAULT 1;');
   }
+  if (!epCols.some((c) => c.name === 'show_on_discover')) {
+    db.exec('ALTER TABLE episodes ADD COLUMN show_on_discover INTEGER NOT NULL DEFAULT 1;');
+  }
   if (!epCols.some((c) => c.name === 'is_pinned')) {
     db.exec('ALTER TABLE episodes ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!epCols.some((c) => c.name === 'discover_tab')) {
+    db.exec("ALTER TABLE episodes ADD COLUMN discover_tab TEXT NOT NULL DEFAULT '';");
   }
   if (!epCols.some((c) => c.name === 'search_tag')) {
     db.exec("ALTER TABLE episodes ADD COLUMN search_tag TEXT NOT NULL DEFAULT '';");
@@ -328,6 +336,12 @@ export function getAdminPublicProfile(db, config) {
   );
   const followingCount = Math.max(0, Number(saved.following_count) || 84);
   const likesBase = Math.max(0, Number(saved.likes_base) || 158_000);
+  const discoverTabs = Array.isArray(saved.discover_tabs)
+    ? saved.discover_tabs
+        .map((t) => String(t || '').trim().slice(0, 30))
+        .filter(Boolean)
+        .slice(0, 15)
+    : [];
 
   return {
     name: String(saved.name || 'ផួង ស្រីលីន').trim(),
@@ -343,6 +357,7 @@ export function getAdminPublicProfile(db, config) {
     likes_base: likesBase,
     likes_count: likesBase + (likesRow?.total || 0),
     chat_url: chatUrl,
+    discover_tabs: discoverTabs,
   };
 }
 
@@ -412,6 +427,17 @@ export function saveAdminPublicProfile(db, input) {
     likes_base: Number.isFinite(Number(input.likes_base))
       ? Math.max(0, Math.floor(Number(input.likes_base)))
       : existing.likes_base || 158_000,
+    discover_tabs: Array.isArray(input.discover_tabs)
+      ? Array.from(
+          new Set(
+            input.discover_tabs
+              .map((t) => String(t || '').trim().slice(0, 30))
+              .filter(Boolean),
+          ),
+        ).slice(0, 15)
+      : Array.isArray(existing.discover_tabs)
+        ? existing.discover_tabs
+        : [],
   };
 
   db.prepare(

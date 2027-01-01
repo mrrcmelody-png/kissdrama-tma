@@ -169,7 +169,10 @@ export function createDramasRouter(db, requireAuth, store = null) {
           stream_type: photoUrls.length > 0 ? 'photo' : ep.stream_type,
           show_on_profile:
             ep.show_on_profile === undefined ? true : Boolean(ep.show_on_profile),
+          show_on_discover:
+            ep.show_on_discover === undefined ? true : Boolean(ep.show_on_discover),
           is_pinned: Boolean(ep.is_pinned),
+          discover_tab: ep.discover_tab || '',
           search_tag: ep.search_tag || '',
           real_views_count: ep.real_views_count ?? 0,
           is_liked: likedEpisodeIds.has(ep.id),

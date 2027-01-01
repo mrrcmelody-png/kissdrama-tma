@@ -278,12 +278,31 @@ test('KissDrama REST API end-to-end flow', async (t) => {
         episode_number: 1,
         title_en: 'Pilot Shot',
         video_url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+        show_on_discover: false,
+        discover_tab: 'VIP',
       }),
     },
   );
   assert.equal(createdEpRes.status, 201);
   const createdEp = (await createdEpRes.json()).episode;
   assert.equal(createdEp.stream_type, 'hls');
+  assert.equal(createdEp.show_on_discover, false);
+  assert.equal(createdEp.discover_tab, 'VIP');
+
+  const patchEpRes = await fetch(`${baseUrl}/api/admin/episodes/${createdEp.id}`, {
+    method: 'PATCH',
+    headers: adminHeaders,
+    body: JSON.stringify({ show_on_discover: true, discover_tab: 'Hot' }),
+  });
+  assert.equal(patchEpRes.status, 200);
+  const patchedEp = await patchEpRes.json();
+  assert.equal(patchedEp.show_on_discover, true);
+  assert.equal(patchedEp.discover_tab, 'Hot');
+
+  const infoAfterTabRes = await fetch(`${baseUrl}/api/auth/app-info`);
+  const infoAfterTab = await infoAfterTabRes.json();
+  assert.ok(infoAfterTab.adminProfile.discover_tabs.includes('VIP'));
+  assert.ok(infoAfterTab.adminProfile.discover_tabs.includes('Hot'));
 
   const delEpRes = await fetch(`${baseUrl}/api/admin/episodes/${createdEp.id}`, {
     method: 'DELETE',

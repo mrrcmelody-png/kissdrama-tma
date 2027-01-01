@@ -493,10 +493,16 @@ export function App() {
               adminProfile={adminProfile}
               lang={lang}
               loading={feedLoading}
+              isAdmin={isAdmin}
               onBackHome={() => switchTab('shorts')}
               onOpenCreatorProfile={() => {
                 triggerHaptic('light');
                 setCreatorProfileOpen(true);
+              }}
+              onAdminAdd={() => {
+                triggerHaptic('light');
+                setAdminInitialView('list');
+                setAdminOpen(true);
               }}
               onOpenDrama={(id) => setDetailDramaId(id)}
               onPlayEpisode={jumpToDramaEpisode}

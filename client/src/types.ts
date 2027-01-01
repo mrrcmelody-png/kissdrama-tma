@@ -28,6 +28,7 @@ export interface AdminProfile {
   likes_base?: number;
   likes_count: number;
   chat_url: string | null;
+  discover_tabs?: string[];
 }
 
 export interface Drama {
@@ -62,7 +63,9 @@ export interface Episode {
   stream_type: 'mp4' | 'hls' | 'photo';
   photo_urls?: string[];
   show_on_profile?: boolean;
+  show_on_discover?: boolean;
   is_pinned?: boolean;
+  discover_tab?: string;
   search_tag?: string;
   thumbnail_url: string;
   duration_sec: number;
