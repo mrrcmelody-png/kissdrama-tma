@@ -58,7 +58,7 @@ export function DiscoverView({
           <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/75 via-black/35 to-transparent px-4 pt-3 pb-5 safe-top">
             <div className="flex items-center gap-2">
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#E52E2E] to-[#fb7185] text-sm font-black text-white shadow">
-                K
+                L
               </div>
               <span className="text-base font-extrabold tracking-tight text-white">
                 {strings.appName}

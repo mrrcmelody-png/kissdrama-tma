@@ -2,7 +2,7 @@ import type { Lang } from '../types';
 
 export const STRINGS = {
   km: {
-    appName: 'KissDrama',
+    appName: 'LinFafa VIP8',
     tagline: 'ឈុតរឿងភាគខ្លីៗពិសេស',
     tabHome: 'ទំព័រដើម',
     tabShorts: 'ឈុតខ្លី',
@@ -20,7 +20,7 @@ export const STRINGS = {
     watchEp1: 'ទស្សនាភាគទី ១',
     resumeEp: 'បន្តភាគទី',
     topChart: 'TOP',
-    originals: 'KissDrama Original',
+    originals: 'LinFafa VIP8 Original',
     moreRecommended: 'ណែនាំសម្រាប់អ្នក',
     viewAll: 'មើលទាំងអស់',
     more: 'បន្ថែម',
@@ -95,7 +95,7 @@ export const STRINGS = {
     adminProfileTab: 'គណនី Admin',
   },
   en: {
-    appName: 'KissDrama',
+    appName: 'LinFafa VIP8',
     tagline: 'Vertical Movie Drama Shots',
     tabHome: 'Home',
     tabShorts: 'Shorts',
@@ -113,7 +113,7 @@ export const STRINGS = {
     watchEp1: 'Watch Ep 1',
     resumeEp: 'Resume Ep',
     topChart: 'TOP',
-    originals: 'KissDrama Original',
+    originals: 'LinFafa VIP8 Original',
     moreRecommended: 'More Recommended',
     viewAll: 'View all',
     more: 'More',
