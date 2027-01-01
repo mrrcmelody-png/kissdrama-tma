@@ -1,4 +1,5 @@
 import type {
+  AdminProfile,
   Drama,
   Episode,
   EpisodeComment,
@@ -35,12 +36,14 @@ export async function authenticateTelegram(initData: string): Promise<{
   user: User;
   mode: 'telegram' | 'dev';
   miniAppLinkBase?: string | null;
+  adminProfile?: AdminProfile;
 }> {
   const result = await apiFetch<{
     token: string;
     user: User;
     mode: 'telegram' | 'dev';
     miniAppLinkBase?: string | null;
+    adminProfile?: AdminProfile;
   }>('/api/auth/telegram', {
     method: 'POST',
     body: JSON.stringify({ initData }),
@@ -50,9 +53,11 @@ export async function authenticateTelegram(initData: string): Promise<{
 }
 
 export function getAppInfo() {
-  return apiFetch<{ miniAppLinkBase: string | null; botUsername: string | null }>(
-    '/api/auth/app-info',
-  );
+  return apiFetch<{
+    miniAppLinkBase: string | null;
+    botUsername: string | null;
+    adminProfile?: AdminProfile;
+  }>('/api/auth/app-info');
 }
 
 export function saveNotifyPermission(allowed: boolean) {
@@ -221,9 +226,31 @@ export function getAdminStatus(adminKey?: string) {
     requiresKey: boolean;
     r2Configured: boolean;
     notifiableUsers: number;
+    adminProfile?: AdminProfile;
   }>('/api/admin/status', {
     headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
   });
+}
+
+export function adminUpdateProfile(
+  payload: {
+    name?: string;
+    username?: string;
+    photo_url?: string;
+    bio?: string;
+    note?: string;
+    followers_count?: number;
+  },
+  adminKey?: string,
+) {
+  return apiFetch<{ ok: boolean; adminProfile: AdminProfile }>(
+    '/api/admin/profile',
+    {
+      method: 'PUT',
+      headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export function requestR2UploadUrl(

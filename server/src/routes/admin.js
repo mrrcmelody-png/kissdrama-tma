@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import { getAdminPublicProfile, saveAdminPublicProfile } from '../db.js';
 import { broadcastNewRelease } from '../bot/telegramBot.js';
 import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import {
@@ -119,6 +120,21 @@ export function createAdminRouter(db, config, store = null) {
       requiresKey: Boolean(config.adminKey) || config.isProd,
       r2Configured: Boolean(config.r2?.enabled),
       notifiableUsers,
+      adminProfile: canManage ? getAdminPublicProfile(db, config) : undefined,
+    });
+  });
+
+  router.put('/profile', requireAdmin, (req, res) => {
+    const body = req.body || {};
+    if (body.photo_url && !isSafeMediaUrl(String(body.photo_url))) {
+      return res.status(400).json({ error: 'Valid photo_url required' });
+    }
+    saveAdminPublicProfile(db, body);
+    store?.markStateDirty();
+    triggerR2Sync();
+    return res.json({
+      ok: true,
+      adminProfile: getAdminPublicProfile(db, config),
     });
   });
 

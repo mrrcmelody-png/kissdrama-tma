@@ -1,5 +1,5 @@
 import express from 'express';
-import { upsertUser } from '../db.js';
+import { getAdminPublicProfile, upsertUser } from '../db.js';
 import {
   signSessionToken,
   verifyTelegramInitData,
@@ -38,6 +38,7 @@ export function createAuthRouter(db, config, store = null) {
     res.json({
       miniAppLinkBase: resolveMiniAppLinkBase(config),
       botUsername: config.botUsername || null,
+      adminProfile: getAdminPublicProfile(db, config),
     });
   });
 
@@ -72,6 +73,7 @@ export function createAuthRouter(db, config, store = null) {
         user: { ...user, is_admin: isUserAdmin(user, config) },
         mode: 'telegram',
         miniAppLinkBase: resolveMiniAppLinkBase(config),
+        adminProfile: getAdminPublicProfile(db, config),
       });
     }
 
@@ -95,6 +97,7 @@ export function createAuthRouter(db, config, store = null) {
         user: { ...user, is_admin: isUserAdmin(user, config) },
         mode: 'dev',
         miniAppLinkBase: resolveMiniAppLinkBase(config),
+        adminProfile: getAdminPublicProfile(db, config),
       });
     }
 

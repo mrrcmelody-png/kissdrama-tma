@@ -135,6 +135,11 @@ export function initDatabase(dbPath) {
       FOREIGN KEY (comment_id) REFERENCES episode_comments(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_episodes_drama ON episodes(drama_id, episode_number);
     CREATE INDEX IF NOT EXISTS idx_dramas_genre ON dramas(genre);
     CREATE INDEX IF NOT EXISTS idx_history_user ON watch_history(user_id, updated_at DESC);
@@ -189,4 +194,116 @@ export function upsertUser(db, profile) {
     profile.is_dev ? 1 : 0,
     canNotify,
   );
+}
+
+/**
+ * Resolve public Admin profile for the intimate Profile header & direct chat CTA.
+ */
+export function getAdminPublicProfile(db, config) {
+  let saved = {};
+  try {
+    const row = db
+      .prepare('SELECT value FROM app_settings WHERE key = ?')
+      .get('admin_profile');
+    if (row?.value) {
+      saved = JSON.parse(row.value) || {};
+    }
+  } catch {
+    saved = {};
+  }
+
+  let tgAdminUser = null;
+  if (Array.isArray(config?.adminTelegramIds) && config.adminTelegramIds.length > 0) {
+    tgAdminUser = db
+      .prepare(
+        'SELECT first_name, last_name, username, photo_url FROM users WHERE telegram_id = ? LIMIT 1',
+      )
+      .get(String(config.adminTelegramIds[0]));
+  }
+
+  const notifyRow = db
+    .prepare('SELECT COUNT(*) AS cnt FROM users WHERE can_notify = 1 AND is_dev = 0')
+    .get();
+  const likesRow = db
+    .prepare('SELECT COALESCE(SUM(likes_count), 0) AS total FROM episodes')
+    .get();
+
+  const rawHandle = String(
+    saved.username ||
+      tgAdminUser?.username ||
+      config?.botUsername ||
+      'kissdrama',
+  )
+    .replace(/^@/, '')
+    .trim();
+
+  const fallbackTgName = tgAdminUser
+    ? `${tgAdminUser.first_name}${tgAdminUser.last_name ? ` ${tgAdminUser.last_name}` : ''}`
+    : '';
+
+  const baseFollowers = Math.max(
+    100_000,
+    Number(saved.followers_count) || 128_400,
+  );
+
+  const chatHandle = String(
+    saved.username || tgAdminUser?.username || config?.botUsername || '',
+  )
+    .replace(/^@/, '')
+    .trim();
+
+  return {
+    name: String(saved.name || fallbackTgName || 'KissDrama').trim(),
+    username: rawHandle || 'kissdrama',
+    photo_url: saved.photo_url || tgAdminUser?.photo_url || null,
+    bio: String(saved.bio || 'ឆាតមកបងៗ 🌹🦋🍒').trim(),
+    note: String(saved.note || 'ឆាតមកអូន 😘').trim(),
+    followers_count: baseFollowers + (notifyRow?.cnt || 0),
+    likes_count: 158_000 + (likesRow?.total || 0),
+    chat_url: chatHandle ? `https://t.me/${chatHandle}` : null,
+  };
+}
+
+export function saveAdminPublicProfile(db, input) {
+  const existing = (() => {
+    try {
+      const row = db
+        .prepare('SELECT value FROM app_settings WHERE key = ?')
+        .get('admin_profile');
+      return row?.value ? JSON.parse(row.value) : {};
+    } catch {
+      return {};
+    }
+  })();
+
+  const next = {
+    name:
+      typeof input.name === 'string' && input.name.trim()
+        ? input.name.trim().slice(0, 60)
+        : existing.name || '',
+    username:
+      typeof input.username === 'string'
+        ? input.username.replace(/^@/, '').trim().slice(0, 64)
+        : existing.username || '',
+    photo_url:
+      typeof input.photo_url === 'string'
+        ? input.photo_url.trim().slice(0, 500)
+        : existing.photo_url || '',
+    bio:
+      typeof input.bio === 'string'
+        ? input.bio.trim().slice(0, 140)
+        : existing.bio || '',
+    note:
+      typeof input.note === 'string'
+        ? input.note.trim().slice(0, 40)
+        : existing.note || '',
+    followers_count: Number.isFinite(Number(input.followers_count))
+      ? Math.max(100_000, Math.floor(Number(input.followers_count)))
+      : existing.followers_count || 128_400,
+  };
+
+  db.prepare(
+    `INSERT INTO app_settings (key, value) VALUES ('admin_profile', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  ).run(JSON.stringify(next));
 }

@@ -89,6 +89,10 @@ export const STRINGS = {
     settingsMenu: 'ការកំណត់ និងគណនី',
     emptyVideos: 'មិនទាន់មានវីដេអូនៅឡើយទេ',
     emptyLiked: 'មិនទាន់មានវីដេអូដែលបានចូលចិត្តទេ',
+    chatAdmin: 'ឆាតមក Admin',
+    intimateBadge: 'ស្គាល់គ្នា',
+    adminFollowersLabel: 'អ្នកតាមដាន (Admin)',
+    adminProfileTab: 'គណនី Admin',
   },
   en: {
     appName: 'KissDrama',
@@ -178,6 +182,10 @@ export const STRINGS = {
     settingsMenu: 'Settings and privacy',
     emptyVideos: 'No videos yet',
     emptyLiked: 'No liked videos yet',
+    chatAdmin: 'Message Admin',
+    intimateBadge: 'Close Friends',
+    adminFollowersLabel: 'Followers (Admin)',
+    adminProfileTab: 'Admin Profile',
   },
 } as const;
 

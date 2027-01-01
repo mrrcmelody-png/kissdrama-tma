@@ -89,6 +89,9 @@ export function exportCatalogSnapshot(db, { includeUsers = true } = {}) {
   const watchHistory = db
     .prepare('SELECT * FROM watch_history ORDER BY updated_at ASC')
     .all();
+  const appSettings = db
+    .prepare('SELECT key, value FROM app_settings ORDER BY key ASC')
+    .all();
 
   return {
     version: 3,
@@ -101,6 +104,7 @@ export function exportCatalogSnapshot(db, { includeUsers = true } = {}) {
     episodeLikes,
     commentLikes,
     watchHistory,
+    appSettings,
   };
 }
 
@@ -161,6 +165,9 @@ export function importCatalogSnapshot(db, snapshot) {
     INSERT OR IGNORE INTO watch_history (user_id, drama_id, episode_id, progress_sec, updated_at)
     VALUES (?, ?, ?, ?, ?)
   `);
+  const insertSetting = db.prepare(`
+    INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)
+  `);
 
   const users = Array.isArray(snapshot.users) ? snapshot.users : [];
   const episodes = Array.isArray(snapshot.episodes) ? snapshot.episodes : [];
@@ -176,6 +183,9 @@ export function importCatalogSnapshot(db, snapshot) {
     : [];
   const watchHistory = Array.isArray(snapshot.watchHistory)
     ? snapshot.watchHistory
+    : [];
+  const appSettings = Array.isArray(snapshot.appSettings)
+    ? snapshot.appSettings
     : [];
 
   db.exec('BEGIN');
@@ -281,6 +291,12 @@ export function importCatalogSnapshot(db, snapshot) {
         h.progress_sec ?? 0,
         h.updated_at || new Date().toISOString(),
       );
+    }
+
+    for (const s of appSettings) {
+      if (s?.key && typeof s.value === 'string') {
+        insertSetting.run(s.key, s.value);
+      }
     }
 
     db.exec('COMMIT');

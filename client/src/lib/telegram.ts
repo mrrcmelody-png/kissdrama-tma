@@ -93,6 +93,15 @@ export function triggerHaptic(type: 'light' | 'medium' | 'success' = 'light') {
   }
 }
 
+export function openTelegramChatUrl(url: string) {
+  const tg = getTelegramWebApp();
+  if (tg?.openTelegramLink && url.startsWith('https://t.me/')) {
+    tg.openTelegramLink(url);
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 export function buildMiniAppShareUrl(
   miniAppLinkBase: string | null,
   dramaId: number,

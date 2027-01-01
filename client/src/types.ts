@@ -14,6 +14,17 @@ export interface User {
   is_admin?: boolean;
 }
 
+export interface AdminProfile {
+  name: string;
+  username: string;
+  photo_url: string | null;
+  bio: string;
+  note: string;
+  followers_count: number;
+  likes_count: number;
+  chat_url: string | null;
+}
+
 export interface Drama {
   id: number;
   slug: string;

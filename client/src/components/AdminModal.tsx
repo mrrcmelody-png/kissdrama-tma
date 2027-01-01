@@ -5,6 +5,7 @@ import {
   adminCreateDrama,
   adminDeleteDrama,
   adminDeleteEpisode,
+  adminUpdateProfile,
   getAdminStatus,
   getDramaDetail,
   uploadFileDirectToR2,
@@ -48,7 +49,15 @@ export function AdminModal({
   const [notifiableUsers, setNotifiableUsers] = useState(0);
   const [notifyUsers, setNotifyUsers] = useState(true);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
-  const [view, setView] = useState<'list' | 'newDrama' | 'episodes'>('list');
+  const [view, setView] = useState<'list' | 'newDrama' | 'episodes' | 'profile'>('list');
+
+  // Admin Public Profile
+  const [profName, setProfName] = useState('');
+  const [profUsername, setProfUsername] = useState('');
+  const [profPhotoUrl, setProfPhotoUrl] = useState('');
+  const [profBio, setProfBio] = useState('');
+  const [profNote, setProfNote] = useState('');
+  const [profFollowers, setProfFollowers] = useState(128400);
 
   // New Drama Form
   const [titleKm, setTitleKm] = useState('');
@@ -82,6 +91,14 @@ export function AdminModal({
         setRequiresKey(res.requiresKey);
         setR2Configured(res.r2Configured);
         setNotifiableUsers(res.notifiableUsers || 0);
+        if (res.adminProfile) {
+          setProfName(res.adminProfile.name || '');
+          setProfUsername(res.adminProfile.username || '');
+          setProfPhotoUrl(res.adminProfile.photo_url || '');
+          setProfBio(res.adminProfile.bio || '');
+          setProfNote(res.adminProfile.note || '');
+          setProfFollowers(res.adminProfile.followers_count || 128400);
+        }
       })
       .catch(() => setCanManage(false));
   }, [open, adminKey]);
@@ -182,22 +199,26 @@ export function AdminModal({
 
   async function handleR2Upload(
     file: File | undefined,
-    folder: 'posters' | 'videos',
+    folder: 'posters' | 'videos' | 'adminPhoto',
   ) {
     if (!file) return;
     setBusy(true);
     setUploadPct(0);
     setMessage(null);
     try {
+      const r2Folder = folder === 'videos' ? 'videos' : 'posters';
       const publicUrl = await uploadFileDirectToR2(
         file,
-        folder,
+        r2Folder,
         adminKey || undefined,
         (pct) => setUploadPct(pct),
       );
       if (folder === 'posters') {
         setPosterUrl(publicUrl);
         setMessage('Poster uploaded to Cloudflare R2!');
+      } else if (folder === 'adminPhoto') {
+        setProfPhotoUrl(publicUrl);
+        setMessage('Admin photo uploaded to Cloudflare R2!');
       } else {
         setEpVideoUrl(publicUrl);
         setMessage('Video uploaded to Cloudflare R2!');
@@ -206,6 +227,31 @@ export function AdminModal({
       setMessage(err instanceof Error ? err.message : 'R2 upload failed');
     } finally {
       setUploadPct(null);
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveAdminProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMessage(null);
+    try {
+      await adminUpdateProfile(
+        {
+          name: profName.trim(),
+          username: profUsername.replace(/^@/, '').trim(),
+          photo_url: profPhotoUrl.trim(),
+          bio: profBio.trim(),
+          note: profNote.trim(),
+          followers_count: Math.max(100_000, Number(profFollowers) || 128_400),
+        },
+        adminKey || undefined,
+      );
+      setMessage('Admin Profile updated!');
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to update profile');
+    } finally {
       setBusy(false);
     }
   }
@@ -316,7 +362,123 @@ export function AdminModal({
                 <Plus className="h-3.5 w-3.5" />
                 New Drama
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setView('profile');
+                  setMessage(null);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
+                  view === 'profile'
+                    ? 'bg-[#20D5EC] text-black'
+                    : 'bg-white/10 text-white'
+                }`}
+              >
+                {strings.adminProfileTab}
+              </button>
             </div>
+
+            {view === 'profile' && (
+              <form
+                onSubmit={handleSaveAdminProfile}
+                className="space-y-3 rounded-2xl bg-[#16161a] p-3.5 ring-1 ring-white/10"
+              >
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-white/75">
+                    Admin Display Name
+                  </label>
+                  <input
+                    value={profName}
+                    onChange={(e) => setProfName(e.target.value)}
+                    placeholder="e.g. Vong SaChanSida / KissDrama"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-white/75">
+                    Telegram Username (សម្រាប់ User ចុចឆាតផ្ទាល់)
+                  </label>
+                  <input
+                    value={profUsername}
+                    onChange={(e) => setProfUsername(e.target.value)}
+                    placeholder="username (without @)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-white/75">
+                    Admin Photo URL
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={profPhotoUrl}
+                      onChange={(e) => setProfPhotoUrl(e.target.value)}
+                      placeholder="https://... (Admin Profile Photo)"
+                      className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                    />
+                    {r2Configured && (
+                      <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
+                        <Cloud className="h-3.5 w-3.5 text-[#FFB629]" />
+                        <span>Upload</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          className="hidden"
+                          disabled={busy}
+                          onChange={(e) => {
+                            handleR2Upload(e.target.files?.[0], 'adminPhoto');
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      Thought Note
+                    </label>
+                    <input
+                      value={profNote}
+                      onChange={(e) => setProfNote(e.target.value)}
+                      placeholder="ឆាតមកអូន 😘"
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      Followers (100K+)
+                    </label>
+                    <input
+                      type="number"
+                      min={100000}
+                      value={profFollowers}
+                      onChange={(e) => setProfFollowers(Number(e.target.value))}
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-white/75">
+                    Bio
+                  </label>
+                  <input
+                    value={profBio}
+                    onChange={(e) => setProfBio(e.target.value)}
+                    placeholder="ឆាតមកបងៗ 🌹🦋🍒"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-full bg-[#FE2C55] py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  Save Admin Profile
+                </button>
+              </form>
+            )}
 
             {view === 'list' && (
               <div className="space-y-2.5">

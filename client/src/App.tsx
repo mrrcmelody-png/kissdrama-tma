@@ -40,6 +40,7 @@ const ShareSheet = lazy(() =>
 
 const FEED_CACHE_KEY = 'kissdrama_feed_cache_v1';
 const DRAMAS_CACHE_KEY = 'kissdrama_dramas_cache_v1';
+const ADMIN_PROFILE_CACHE_KEY = 'kissdrama_admin_profile_v1';
 
 function readCachedJson<T>(key: string, fallback: T): T {
   try {
@@ -65,6 +66,7 @@ import {
   triggerHaptic,
 } from './lib/telegram';
 import type {
+  AdminProfile,
   Drama,
   FeedItem,
   Lang,
@@ -113,6 +115,9 @@ export function App() {
   const [detailDramaId, setDetailDramaId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminProfile, setAdminProfile] = useState<AdminProfile | null>(() =>
+    readCachedJson<AdminProfile | null>(ADMIN_PROFILE_CACHE_KEY, null),
+  );
   const [miniAppLinkBase, setMiniAppLinkBase] = useState<string | null>(null);
   const [shareTarget, setShareTarget] = useState<{
     title: string;
@@ -134,12 +139,20 @@ export function App() {
         setAuthMode(res.mode);
         if (res.user.is_admin) setIsAdmin(true);
         if (res.miniAppLinkBase) setMiniAppLinkBase(res.miniAppLinkBase);
+        if (res.adminProfile) {
+          setAdminProfile(res.adminProfile);
+          writeCachedJson(ADMIN_PROFILE_CACHE_KEY, res.adminProfile);
+        }
       })
       .catch((err) => {
         console.error('Auth error:', err);
         getAppInfo()
           .then((info) => {
             if (info.miniAppLinkBase) setMiniAppLinkBase(info.miniAppLinkBase);
+            if (info.adminProfile) {
+              setAdminProfile(info.adminProfile);
+              writeCachedJson(ADMIN_PROFILE_CACHE_KEY, info.adminProfile);
+            }
           })
           .catch(() => {});
       })
@@ -150,7 +163,13 @@ export function App() {
     if (!authReady) return;
     const savedKey = localStorage.getItem('kissdrama_admin_key') || undefined;
     getAdminStatus(savedKey)
-      .then((res) => setIsAdmin(Boolean(res.canManage)))
+      .then((res) => {
+        setIsAdmin(Boolean(res.canManage));
+        if (res.adminProfile) {
+          setAdminProfile(res.adminProfile);
+          writeCachedJson(ADMIN_PROFILE_CACHE_KEY, res.adminProfile);
+        }
+      })
       .catch(() => {});
   }, [authReady]);
 
@@ -255,6 +274,14 @@ export function App() {
       .then((res) => {
         setFeed(res.feed);
         writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+      })
+      .catch(() => {});
+    getAppInfo()
+      .then((info) => {
+        if (info.adminProfile) {
+          setAdminProfile(info.adminProfile);
+          writeCachedJson(ADMIN_PROFILE_CACHE_KEY, info.adminProfile);
+        }
       })
       .catch(() => {});
   }, [authReady, selectedGenre]);
@@ -522,6 +549,7 @@ export function App() {
           {tab === 'profile' && (
             <ProfileView
               user={user}
+              adminProfile={adminProfile}
               authMode={authMode}
               isAdmin={isAdmin}
               lang={lang}
