@@ -22,7 +22,7 @@ interface ShareSheetProps {
 export function ShareSheet({
   open,
   lang,
-  title,
+  title: _title,
   dramaId,
   episodeNumber,
   miniAppLinkBase,
@@ -34,10 +34,14 @@ export function ShareSheet({
   if (!open || dramaId === null) return null;
 
   const shareUrl = buildMiniAppShareUrl(miniAppLinkBase, dramaId, episodeNumber);
+  const catchyHeading =
+    lang === 'km'
+      ? 'ផ្ញើជូនមិត្តភក្តិចូលមើលជាមួយគ្នា ❤️🔥'
+      : 'Share this moment with friends ❤️🔥';
   const shareText =
-    dramaId > 0
-      ? `🎬 ${title} (EP ${episodeNumber}) — Watch on KissDrama!`
-      : `🎬 ${title} — Watch on KissDrama!`;
+    lang === 'km'
+      ? '🔥 ឈុតពិសេសៗកំពុងល្បីខ្លាំង — ចុចមើលឥឡូវនេះ ❤️'
+      : '🔥 Trending exclusive shots — tap to watch now ❤️';
 
   async function handleCopy() {
     const ok = await copyTextToClipboard(shareUrl);
@@ -58,7 +62,11 @@ export function ShareSheet({
     triggerHaptic('light');
     if (navigator.share) {
       try {
-        await navigator.share({ title, text: shareText, url: shareUrl });
+        await navigator.share({
+          title: strings.appName,
+          text: shareText,
+          url: shareUrl,
+        });
         return;
       } catch {
         // User cancelled or unsupported
@@ -98,7 +106,7 @@ export function ShareSheet({
               {strings.shareTo}
             </p>
             <h3 className="truncate text-sm font-extrabold text-white">
-              {title} · {strings.epShort} {episodeNumber}
+              {catchyHeading}
             </h3>
           </div>
           <button
