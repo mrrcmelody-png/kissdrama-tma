@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -269,27 +269,6 @@ export function VerticalPlayer({
           })}
         </div>
       )}
-
-      <div className="pointer-events-auto absolute top-1/2 right-3 z-30 hidden -translate-y-1/2 flex-col gap-2 sm:flex">
-        <button
-          type="button"
-          disabled={safeIndex === 0}
-          onClick={goPrev}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/15 backdrop-blur-md disabled:opacity-30 hover:bg-black/80"
-          aria-label="Previous shot"
-        >
-          <ChevronUp className="h-5 w-5" />
-        </button>
-        <button
-          type="button"
-          disabled={safeIndex >= visibleFeed.length - 1}
-          onClick={goNext}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/15 backdrop-blur-md disabled:opacity-30 hover:bg-black/80"
-          aria-label="Next shot"
-        >
-          <ChevronDown className="h-5 w-5" />
-        </button>
-      </div>
 
       {toast && (
         <div className="pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#1a1a1d] px-4 py-1.5 text-xs font-bold text-white ring-1 ring-white/15 shadow-xl">
