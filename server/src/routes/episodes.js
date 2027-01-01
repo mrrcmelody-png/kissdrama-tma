@@ -1,4 +1,5 @@
 import express from 'express';
+import { parsePhotoUrls } from '../db.js';
 import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import {
   createR2PresignedPutUrl,
@@ -89,11 +90,16 @@ export function createEpisodesRouter(
       }
     }
 
-    const feed = rows.map((row) => ({
-      ...row,
-      is_liked: likedSet.has(row.id),
-      is_favorite_drama: favoriteSet.has(row.drama_id),
-    }));
+    const feed = rows.map((row) => {
+      const photoUrls = parsePhotoUrls(row.photo_urls);
+      return {
+        ...row,
+        photo_urls: photoUrls,
+        stream_type: photoUrls.length > 0 ? 'photo' : row.stream_type,
+        is_liked: likedSet.has(row.id),
+        is_favorite_drama: favoriteSet.has(row.drama_id),
+      };
+    });
 
     res.json({ feed });
   });

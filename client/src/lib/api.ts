@@ -349,7 +349,8 @@ export function adminAddEpisode(
     title_km: string;
     caption_en: string;
     caption_km: string;
-    video_url: string;
+    video_url?: string;
+    photo_urls?: string[];
     duration_sec: number;
     notify_users?: boolean;
   },

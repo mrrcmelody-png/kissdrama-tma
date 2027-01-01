@@ -54,7 +54,8 @@ export interface Episode {
   caption_en: string;
   caption_km: string;
   video_url: string;
-  stream_type: 'mp4' | 'hls';
+  stream_type: 'mp4' | 'hls' | 'photo';
+  photo_urls?: string[];
   thumbnail_url: string;
   duration_sec: number;
   likes_count: number;

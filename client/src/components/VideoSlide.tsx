@@ -1,6 +1,6 @@
 import type Hls from 'hls.js';
-import { Check, Heart, Pause, Play, Plus } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, Heart, Images, Pause, Play, Plus } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatCount, t } from '../lib/i18n';
 import type { FeedItem, Lang } from '../types';
 
@@ -59,9 +59,57 @@ export function VideoSlide({
   const [centerFlash, setCenterFlash] = useState<'play' | 'pause' | null>(null);
   const [hearts, setHearts] = useState<Array<{ id: number; x: number; y: number }>>([]);
 
+  // TikTok Photo Mode horizontal carousel state
+  const photos = item.photo_urls && item.photo_urls.length > 0 ? item.photo_urls : [];
+  const isPhotoPost = photos.length > 0 || item.stream_type === 'photo';
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const photoStageRef = useRef<HTMLDivElement | null>(null);
+  const photoTrackRef = useRef<HTMLDivElement | null>(null);
+  const photoStartXRef = useRef<number | null>(null);
+  const photoStartYRef = useRef<number>(0);
+  const photoStartTimeRef = useRef<number>(0);
+  const photoAxisRef = useRef<'x' | 'y' | null>(null);
+  const photoOffsetRef = useRef<number>(0);
+  const photoRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setPhotoIndex(0);
+  }, [item.id]);
+
+  const applyPhotoTransform = useCallback(
+    (targetIdx: number, offsetPx: number, animate: boolean) => {
+      const el = photoTrackRef.current;
+      const stage = photoStageRef.current;
+      if (!el || !stage) return;
+      const w = stage.clientWidth || window.innerWidth;
+      el.style.transition = animate
+        ? 'transform 260ms cubic-bezier(0.16, 1, 0.3, 1)'
+        : 'none';
+      el.style.transform = `translate3d(${Math.round(-targetIdx * w + offsetPx)}px, 0, 0)`;
+    },
+    [],
+  );
+
+  useLayoutEffect(() => {
+    if (!isPhotoPost) return;
+    applyPhotoTransform(photoIndex, 0, true);
+  }, [isPhotoPost, photoIndex, applyPhotoTransform]);
+
+  // Preload adjacent images in the carousel
+  useEffect(() => {
+    if (!isPhotoPost || !shouldLoad) return;
+    for (const offset of [-1, 1, 2]) {
+      const src = photos[photoIndex + offset];
+      if (src) {
+        const img = new Image();
+        img.src = src;
+      }
+    }
+  }, [isPhotoPost, shouldLoad, photoIndex, photos]);
+
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !shouldLoad) return;
+    if (!video || !shouldLoad || isPhotoPost) return;
 
     let cancelled = false;
     setVideoError(false);
@@ -120,11 +168,11 @@ export function VideoSlide({
         hlsRef.current = null;
       }
     };
-  }, [item.video_url, item.stream_type, shouldLoad]);
+  }, [item.video_url, item.stream_type, shouldLoad, isPhotoPost]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !shouldLoad) return;
+    if (!video || !shouldLoad || isPhotoPost) return;
 
     video.playbackRate = playbackRate;
 
@@ -184,7 +232,7 @@ export function VideoSlide({
         window.clearTimeout(resetTimer);
       }
     };
-  }, [isActive, shouldLoad]);
+  }, [isActive, shouldLoad, isPhotoPost]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -238,10 +286,79 @@ export function VideoSlide({
     }
 
     lastTapRef.current = now;
+    if (isPhotoPost) return;
     tapTimerRef.current = window.setTimeout(() => {
       togglePlay();
       tapTimerRef.current = null;
     }, 240);
+  }
+
+  function handlePhotoTouchStart(e: React.TouchEvent) {
+    if (!isPhotoPost || photos.length <= 1) return;
+    if (photoRafRef.current !== null) {
+      cancelAnimationFrame(photoRafRef.current);
+      photoRafRef.current = null;
+    }
+    photoStartXRef.current = e.touches[0].clientX;
+    photoStartYRef.current = e.touches[0].clientY;
+    photoStartTimeRef.current = Date.now();
+    photoAxisRef.current = null;
+    photoOffsetRef.current = 0;
+  }
+
+  function handlePhotoTouchMove(e: React.TouchEvent) {
+    if (photoStartXRef.current === null || !isPhotoPost || photos.length <= 1) return;
+    const dx = e.touches[0].clientX - photoStartXRef.current;
+    const dy = e.touches[0].clientY - photoStartYRef.current;
+    if (photoAxisRef.current === null) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      photoAxisRef.current = Math.abs(dx) > Math.abs(dy) * 1.1 ? 'x' : 'y';
+    }
+    if (photoAxisRef.current !== 'x') return;
+
+    const atLeft = photoIndex === 0 && dx > 0;
+    const atRight = photoIndex >= photos.length - 1 && dx < 0;
+    photoOffsetRef.current = atLeft || atRight ? dx * 0.25 : dx;
+    if (photoRafRef.current === null) {
+      photoRafRef.current = requestAnimationFrame(() => {
+        photoRafRef.current = null;
+        if (photoStartXRef.current !== null) {
+          applyPhotoTransform(photoIndex, photoOffsetRef.current, false);
+        }
+      });
+    }
+  }
+
+  function handlePhotoTouchEnd(e: React.TouchEvent) {
+    if (photoStartXRef.current === null) return;
+    if (photoRafRef.current !== null) {
+      cancelAnimationFrame(photoRafRef.current);
+      photoRafRef.current = null;
+    }
+    const axis = photoAxisRef.current;
+    const dx = photoStartXRef.current - e.changedTouches[0].clientX;
+    const elapsed = Date.now() - photoStartTimeRef.current;
+    photoStartXRef.current = null;
+    photoAxisRef.current = null;
+
+    if (axis !== 'x') {
+      applyPhotoTransform(photoIndex, 0, true);
+      return;
+    }
+
+    const w = photoStageRef.current?.clientWidth || 320;
+    const isSwipe = Math.abs(dx) >= Math.min(56, w * 0.16) || (Math.abs(dx) >= 18 && elapsed < 240);
+    if (isSwipe && dx > 0 && photoIndex < photos.length - 1) {
+      const next = photoIndex + 1;
+      applyPhotoTransform(next, 0, true);
+      setPhotoIndex(next);
+    } else if (isSwipe && dx < 0 && photoIndex > 0) {
+      const prev = photoIndex - 1;
+      applyPhotoTransform(prev, 0, true);
+      setPhotoIndex(prev);
+    } else {
+      applyPhotoTransform(photoIndex, 0, true);
+    }
   }
 
   function handleScrub(e: React.ChangeEvent<HTMLInputElement>) {
@@ -272,74 +389,122 @@ export function VideoSlide({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-black select-none">
-      {/* Instant crisp thumbnail backdrop until first video frame renders */}
-      {!hasFrame && (item.thumbnail_url || item.drama_poster_url) && (
-        <img
-          src={item.thumbnail_url || item.drama_poster_url}
-          alt={dramaTitle}
-          className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain"
-        />
-      )}
+    <div
+      ref={photoStageRef}
+      onTouchStart={handlePhotoTouchStart}
+      onTouchMove={handlePhotoTouchMove}
+      onTouchEnd={handlePhotoTouchEnd}
+      className="relative h-full w-full overflow-hidden bg-black select-none"
+    >
+      {isPhotoPost ? (
+        <>
+          {/* Subtle ambient blur backdrop behind photo */}
+          {photos[photoIndex] && (
+            <img
+              src={photos[photoIndex]}
+              alt=""
+              className="pointer-events-none absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
+            />
+          )}
 
-      {/* Pure black TikTok-style video stage */}
-      <video
-        ref={videoRef}
-        playsInline
-        muted={!isActive}
-        preload={shouldLoad ? 'auto' : 'none'}
-        poster={item.thumbnail_url || item.drama_poster_url}
-        loop={!autoPlayNext}
-        onLoadedMetadata={(e) => {
-          const vid = e.currentTarget;
-          if (vid.duration && Number.isFinite(vid.duration)) {
-            setDuration(vid.duration);
-          }
-          if (
-            isActive &&
-            initialTimeSec > 2 &&
-            !appliedInitialSeekRef.current &&
-            initialTimeSec < (vid.duration || 999) - 2
-          ) {
-            vid.currentTime = initialTimeSec;
-            appliedInitialSeekRef.current = true;
-          }
-        }}
-        onLoadedData={() => {
-          setHasFrame(true);
-          clearBuffering();
-        }}
-        onWaiting={() => {
-          if (!bufferingTimerRef.current) {
-            bufferingTimerRef.current = window.setTimeout(() => {
-              setBuffering(true);
-            }, 350);
-          }
-        }}
-        onCanPlay={clearBuffering}
-        onPlaying={() => {
-          setHasFrame(true);
-          clearBuffering();
-          setVideoError(false);
-        }}
-        onTimeUpdate={(e) => {
-          const cur = e.currentTarget.currentTime;
-          if (cur > 0) setHasFrame(true);
-          clearBuffering();
-          setProgress(cur);
-          if (isActive && Math.abs(cur - lastSavedSecRef.current) >= 4) {
-            lastSavedSecRef.current = cur;
-            onProgress(item, cur);
-          }
-        }}
-        onEnded={() => {
-          if (isActive && autoPlayNext) {
-            onEnded();
-          }
-        }}
-        onError={() => setVideoError(true)}
-        className="relative z-10 h-full w-full object-contain"
-      />
+          {/* Top-right 5 / 7 Counter Badge */}
+          {photos.length > 1 && (
+            <div className="pointer-events-none absolute top-16 right-3.5 z-30 rounded-full bg-black/50 px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-white backdrop-blur-xs">
+              {photoIndex + 1} / {photos.length}
+            </div>
+          )}
+
+          {/* Horizontal Swipeable Photo Track */}
+          <div
+            ref={photoTrackRef}
+            className="relative z-10 flex h-full w-full will-change-transform"
+          >
+            {photos.map((url, idx) => (
+              <div
+                key={`${url}-${idx}`}
+                className="flex h-full w-full shrink-0 items-center justify-center"
+              >
+                <img
+                  src={url}
+                  alt={`${dramaTitle} ${idx + 1}`}
+                  className="max-h-full w-full object-contain"
+                  draggable={false}
+                />
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          {/* Instant crisp thumbnail backdrop until first video frame renders */}
+          {!hasFrame && (item.thumbnail_url || item.drama_poster_url) && (
+            <img
+              src={item.thumbnail_url || item.drama_poster_url}
+              alt={dramaTitle}
+              className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain"
+            />
+          )}
+
+          {/* Pure black TikTok-style video stage */}
+          <video
+            ref={videoRef}
+            playsInline
+            muted={!isActive}
+            preload={shouldLoad ? 'auto' : 'none'}
+            poster={item.thumbnail_url || item.drama_poster_url}
+            loop={!autoPlayNext}
+            onLoadedMetadata={(e) => {
+              const vid = e.currentTarget;
+              if (vid.duration && Number.isFinite(vid.duration)) {
+                setDuration(vid.duration);
+              }
+              if (
+                isActive &&
+                initialTimeSec > 2 &&
+                !appliedInitialSeekRef.current &&
+                initialTimeSec < (vid.duration || 999) - 2
+              ) {
+                vid.currentTime = initialTimeSec;
+                appliedInitialSeekRef.current = true;
+              }
+            }}
+            onLoadedData={() => {
+              setHasFrame(true);
+              clearBuffering();
+            }}
+            onWaiting={() => {
+              if (!bufferingTimerRef.current) {
+                bufferingTimerRef.current = window.setTimeout(() => {
+                  setBuffering(true);
+                }, 350);
+              }
+            }}
+            onCanPlay={clearBuffering}
+            onPlaying={() => {
+              setHasFrame(true);
+              clearBuffering();
+              setVideoError(false);
+            }}
+            onTimeUpdate={(e) => {
+              const cur = e.currentTarget.currentTime;
+              if (cur > 0) setHasFrame(true);
+              clearBuffering();
+              setProgress(cur);
+              if (isActive && Math.abs(cur - lastSavedSecRef.current) >= 4) {
+                lastSavedSecRef.current = cur;
+                onProgress(item, cur);
+              }
+            }}
+            onEnded={() => {
+              if (isActive && autoPlayNext) {
+                onEnded();
+              }
+            }}
+            onError={() => setVideoError(true)}
+            className="relative z-10 h-full w-full object-contain"
+          />
+        </>
+      )}
 
       <div
         onClick={handleSurfaceTap}
@@ -530,11 +695,32 @@ export function VideoSlide({
         </button>
       </div>
 
-      {/* Bottom-left TikTok Caption & Thin Scrubber */}
+      {/* Bottom-left TikTok Caption, Carousel Dots & Thin Scrubber */}
       <div
         onClick={(e) => e.stopPropagation()}
         className="absolute inset-x-0 bottom-0 z-30 px-3.5 pb-1.5"
       >
+        {isPhotoPost && photos.length > 1 && (
+          <div className="mb-2 flex justify-center">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1 backdrop-blur-[2px]">
+              {photos.map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => {
+                    applyPhotoTransform(idx, 0, true);
+                    setPhotoIndex(idx);
+                  }}
+                  aria-label={`Photo ${idx + 1}`}
+                  className={`h-1.5 w-1.5 rounded-full transition-all duration-200 ${
+                    idx === photoIndex ? 'scale-115 bg-white' : 'bg-white/40'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="mr-16 space-y-1">
           <div className="flex items-center gap-2">
             <button
@@ -544,6 +730,12 @@ export function VideoSlide({
             >
               {dramaTitle}
             </button>
+            {isPhotoPost && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                <Images className="h-3 w-3" />
+                Photo
+              </span>
+            )}
           </div>
 
           <p className="line-clamp-2 text-[13px] leading-snug text-white/90 drop-shadow">
@@ -563,30 +755,36 @@ export function VideoSlide({
               {strings.allEpisodes} ({item.drama_total_episodes})
             </button>
 
-            <button
-              type="button"
-              onClick={onCycleSpeed}
-              className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white"
-            >
-              {playbackRate}x
-            </button>
+            {!isPhotoPost && (
+              <>
+                <button
+                  type="button"
+                  onClick={onCycleSpeed}
+                  className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white"
+                >
+                  {playbackRate}x
+                </button>
 
-            <span className="text-[10px] tabular-nums text-white/65">
-              {formatTime(progress)} / {formatTime(duration)}
-            </span>
+                <span className="text-[10px] tabular-nums text-white/65">
+                  {formatTime(progress)} / {formatTime(duration)}
+                </span>
+              </>
+            )}
           </div>
         </div>
 
-        <input
-          type="range"
-          min={0}
-          max={duration || 60}
-          step={0.2}
-          value={Math.min(progress, duration || 60)}
-          onChange={handleScrub}
-          aria-label="Seek video"
-          className="mt-2 h-[3px] w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-white"
-        />
+        {!isPhotoPost && (
+          <input
+            type="range"
+            min={0}
+            max={duration || 60}
+            step={0.2}
+            value={Math.min(progress, duration || 60)}
+            onChange={handleScrub}
+            aria-label="Seek video"
+            className="mt-2 h-[3px] w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-white"
+          />
+        )}
       </div>
     </div>
   );

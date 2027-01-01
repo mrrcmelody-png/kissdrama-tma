@@ -67,6 +67,7 @@ export function initDatabase(dbPath) {
       caption_km TEXT NOT NULL DEFAULT '',
       video_url TEXT NOT NULL,
       stream_type TEXT NOT NULL DEFAULT 'mp4' CHECK (stream_type IN ('mp4', 'hls')),
+      photo_urls TEXT NOT NULL DEFAULT '[]',
       thumbnail_url TEXT NOT NULL,
       duration_sec INTEGER NOT NULL DEFAULT 60,
       likes_count INTEGER NOT NULL DEFAULT 0,
@@ -151,6 +152,9 @@ export function initDatabase(dbPath) {
   if (!epCols.some((c) => c.name === 'comments_count')) {
     db.exec('ALTER TABLE episodes ADD COLUMN comments_count INTEGER NOT NULL DEFAULT 0;');
   }
+  if (!epCols.some((c) => c.name === 'photo_urls')) {
+    db.exec("ALTER TABLE episodes ADD COLUMN photo_urls TEXT NOT NULL DEFAULT '[]';");
+  }
   const userCols = db.prepare('PRAGMA table_info(users)').all();
   if (!userCols.some((c) => c.name === 'can_notify')) {
     db.exec('ALTER TABLE users ADD COLUMN can_notify INTEGER NOT NULL DEFAULT 0;');
@@ -168,6 +172,21 @@ export function initDatabase(dbPath) {
 /**
  * Upsert a Telegram or Dev user and return the user row.
  */
+export function parsePhotoUrls(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.filter((u) => typeof u === 'string' && u.trim().length > 0);
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((u) => typeof u === 'string' && u.trim().length > 0)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function upsertUser(db, profile) {
   const telegramId = String(profile.telegram_id);
   const canNotify = profile.can_notify ? 1 : 0;

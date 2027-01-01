@@ -1,4 +1,5 @@
 import express from 'express';
+import { parsePhotoUrls } from '../db.js';
 
 function parseTags(raw) {
   try {
@@ -160,10 +161,15 @@ export function createDramasRouter(db, requireAuth, store = null) {
 
     res.json({
       drama: formatDramaRow(drama, favoriteSet),
-      episodes: episodes.map((ep) => ({
-        ...ep,
-        is_liked: likedEpisodeIds.has(ep.id),
-      })),
+      episodes: episodes.map((ep) => {
+        const photoUrls = parsePhotoUrls(ep.photo_urls);
+        return {
+          ...ep,
+          photo_urls: photoUrls,
+          stream_type: photoUrls.length > 0 ? 'photo' : ep.stream_type,
+          is_liked: likedEpisodeIds.has(ep.id),
+        };
+      }),
       lastWatched,
     });
   });

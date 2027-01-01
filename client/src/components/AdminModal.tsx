@@ -78,6 +78,9 @@ export function AdminModal({
   const [epTitleEn, setEpTitleEn] = useState('');
   const [epCaption, setEpCaption] = useState('');
   const [epVideoUrl, setEpVideoUrl] = useState('');
+  const [epPostKind, setEpPostKind] = useState<'video' | 'photo'>('video');
+  const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
+  const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
   const [epDuration, setEpDuration] = useState(60);
 
   const [busy, setBusy] = useState(false);
@@ -167,6 +170,10 @@ export function AdminModal({
   async function handleAddEpisode(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedDrama) return;
+    if (epPostKind === 'photo' && epPhotoUrls.length === 0) {
+      setMessage('Please upload or add at least 1 photo first.');
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -178,8 +185,9 @@ export function AdminModal({
           title_km: epTitleKm.trim() || epTitleEn.trim() || `ភាគទី ${epNum}`,
           caption_en: epCaption.trim(),
           caption_km: epCaption.trim(),
-          video_url: epVideoUrl.trim(),
-          duration_sec: epDuration,
+          video_url: epPostKind === 'photo' ? epPhotoUrls[0] : epVideoUrl.trim(),
+          photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
+          duration_sec: epPostKind === 'photo' ? 15 : epDuration,
           notify_users: notifyUsers,
         },
         adminKey || undefined,
@@ -188,16 +196,48 @@ export function AdminModal({
       setEpTitleEn('');
       setEpCaption('');
       setEpVideoUrl('');
+      setEpPhotoUrls([]);
+      setEpPhotoUrlInput('');
       setMessage(
         added.notifiedUsers
-          ? `Episode added! Sending alerts to ${added.notifiedUsers} followers.`
-          : 'Episode added!',
+          ? `Post added! Sending alerts to ${added.notifiedUsers} followers.`
+          : 'Post added!',
       );
       await openDramaEpisodes(selectedDrama);
       onChanged();
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : 'Failed to add episode');
+      setMessage(err instanceof Error ? err.message : 'Failed to add post');
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMultiPhotoUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const list = Array.from(files).slice(0, 20 - epPhotoUrls.length);
+    if (list.length === 0) return;
+    setBusy(true);
+    setMessage(null);
+    const uploaded: string[] = [];
+    try {
+      for (let i = 0; i < list.length; i += 1) {
+        setUploadPct(Math.round(((i + 0.5) / list.length) * 100));
+        const url = await uploadFileDirectToR2(
+          list[i],
+          'posters',
+          adminKey || undefined,
+        );
+        uploaded.push(url);
+      }
+      setEpPhotoUrls((prev) => [...prev, ...uploaded]);
+      setMessage(`Uploaded ${uploaded.length} photo(s) to Cloudflare R2!`);
+    } catch (err) {
+      if (uploaded.length > 0) {
+        setEpPhotoUrls((prev) => [...prev, ...uploaded]);
+      }
+      setMessage(err instanceof Error ? err.message : 'Photo upload failed');
+    } finally {
+      setUploadPct(null);
       setBusy(false);
     }
   }
@@ -727,6 +767,32 @@ export function AdminModal({
                 </div>
 
                 <form onSubmit={handleAddEpisode} className="space-y-2.5 rounded-2xl bg-[#16161a] p-3 ring-1 ring-white/10">
+                  {/* Video vs Photo Carousel switcher */}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-black p-1">
+                    <button
+                      type="button"
+                      onClick={() => setEpPostKind('video')}
+                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
+                        epPostKind === 'video'
+                          ? 'bg-[#E52E2E] text-white'
+                          : 'text-white/60 hover:text-white'
+                      }`}
+                    >
+                      🎬 វីដេអូ (MP4 / HLS)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEpPostKind('photo')}
+                      className={`rounded-lg py-1.5 text-xs font-bold transition-colors ${
+                        epPostKind === 'photo'
+                          ? 'bg-[#20D5EC] text-black'
+                          : 'text-white/60 hover:text-white'
+                      }`}
+                    >
+                      🖼️ រូបភាពអូស (Photos)
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="number"
@@ -743,46 +809,127 @@ export function AdminModal({
                       value={epDuration}
                       onChange={(e) => setEpDuration(Number(e.target.value))}
                       placeholder="Duration (sec)"
-                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                      disabled={epPostKind === 'photo'}
+                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none disabled:opacity-40"
                     />
                   </div>
                   <input
                     value={epTitleKm}
                     onChange={(e) => setEpTitleKm(e.target.value)}
-                    placeholder="ចំណងជើងភាគ (Khmer)"
+                    placeholder="ចំណងជើង (Khmer)"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
                   <input
                     value={epTitleEn}
                     onChange={(e) => setEpTitleEn(e.target.value)}
-                    placeholder="Episode Title (English)"
+                    placeholder="Title (English)"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
-                  <div className="flex items-center gap-2">
-                    <input
-                      required
-                      value={epVideoUrl}
-                      onChange={(e) => setEpVideoUrl(e.target.value)}
-                      placeholder="Video URL (.mp4 or .m3u8 HLS)"
-                      className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
-                    />
-                    {r2Configured && (
-                      <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
-                        <Cloud className="h-3.5 w-3.5 text-[#FFB629]" />
-                        <span>Upload</span>
+                  {epPostKind === 'video' ? (
+                    <div className="flex items-center gap-2">
+                      <input
+                        required
+                        value={epVideoUrl}
+                        onChange={(e) => setEpVideoUrl(e.target.value)}
+                        placeholder="Video URL (.mp4 or .m3u8 HLS)"
+                        className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                      />
+                      {r2Configured && (
+                        <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
+                          <Cloud className="h-3.5 w-3.5 text-[#FFB629]" />
+                          <span>Upload</span>
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime"
+                            className="hidden"
+                            disabled={busy}
+                            onChange={(e) => {
+                              handleR2Upload(e.target.files?.[0], 'videos');
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-white/80">
+                          រូបភាព ({epPhotoUrls.length}/20)
+                        </span>
+                        {r2Configured && (
+                          <label className="flex cursor-pointer items-center gap-1 rounded-lg bg-[#20D5EC] px-3 py-1.5 text-[11px] font-extrabold text-black active:scale-95">
+                            <Upload className="h-3.5 w-3.5" />
+                            <span>ជ្រើសរូបច្រើនសន្លឹក</span>
+                            <input
+                              type="file"
+                              multiple
+                              accept="image/jpeg,image/png,image/webp,image/gif"
+                              className="hidden"
+                              disabled={busy}
+                              onChange={(e) => {
+                                handleMultiPhotoUpload(e.target.files);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
                         <input
-                          type="file"
-                          accept="video/mp4,video/webm,video/quicktime"
-                          className="hidden"
-                          disabled={busy}
-                          onChange={(e) => {
-                            handleR2Upload(e.target.files?.[0], 'videos');
-                            e.target.value = '';
-                          }}
+                          value={epPhotoUrlInput}
+                          onChange={(e) => setEpPhotoUrlInput(e.target.value)}
+                          placeholder="ឬដាក់ Link រូបភាព (https://...)"
+                          className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-white outline-none"
                         />
-                      </label>
-                    )}
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = epPhotoUrlInput.trim();
+                            if (!url) return;
+                            setEpPhotoUrls((prev) => [...prev, url]);
+                            setEpPhotoUrlInput('');
+                          }}
+                          className="rounded-lg bg-white/15 px-2.5 py-1.5 text-[11px] font-bold text-white"
+                        >
+                          + Add
+                        </button>
+                      </div>
+
+                      {epPhotoUrls.length > 0 && (
+                        <div className="flex gap-2 overflow-x-auto pt-1 no-scrollbar">
+                          {epPhotoUrls.map((url, idx) => (
+                            <div
+                              key={`${url}-${idx}`}
+                              className="relative h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-zinc-900 ring-1 ring-white/20"
+                            >
+                              <img
+                                src={url}
+                                alt={`Slide ${idx + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute bottom-0.5 left-0.5 rounded bg-black/75 px-1 text-[9px] font-bold text-white">
+                                {idx + 1}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEpPhotoUrls((prev) =>
+                                    prev.filter((_, i) => i !== idx),
+                                  )
+                                }
+                                className="absolute top-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/80 text-[10px] font-bold text-white"
+                                aria-label="Remove photo"
+                              >
+                                ×
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {uploadPct !== null && (
                     <div className="space-y-1">
                       <div className="flex justify-between text-[10px] font-semibold text-white/70">

@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import express from 'express';
-import { getAdminPublicProfile, saveAdminPublicProfile } from '../db.js';
+import {
+  getAdminPublicProfile,
+  parsePhotoUrls,
+  saveAdminPublicProfile,
+} from '../db.js';
 import { broadcastNewRelease } from '../bot/telegramBot.js';
 import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import {
@@ -263,10 +267,13 @@ export function createAdminRouter(db, config, store = null) {
     if (!drama) {
       return res.status(404).json({ error: 'Drama not found' });
     }
-    const epUrls = db
-      .prepare('SELECT video_url FROM episodes WHERE drama_id = ?')
-      .all(dramaId)
-      .map((e) => e.video_url);
+    const epRows = db
+      .prepare('SELECT video_url, photo_urls FROM episodes WHERE drama_id = ?')
+      .all(dramaId);
+    const epUrls = epRows.flatMap((e) => [
+      e.video_url,
+      ...parsePhotoUrls(e.photo_urls),
+    ]);
 
     db.prepare('DELETE FROM dramas WHERE id = ?').run(dramaId);
     store?.invalidateCatalog();
@@ -290,9 +297,19 @@ export function createAdminRouter(db, config, store = null) {
     }
 
     const body = req.body || {};
-    const videoUrl = String(body.video_url || '').trim();
-    if (!isSafeMediaUrl(videoUrl)) {
-      return res.status(400).json({ error: 'Valid http(s) video_url is required' });
+    const photoUrls = Array.isArray(body.photo_urls)
+      ? body.photo_urls
+          .map((u) => String(u || '').trim())
+          .filter((u) => isSafeMediaUrl(u))
+          .slice(0, 20)
+      : [];
+    const isPhotoPost = photoUrls.length > 0;
+    const rawVideoUrl = String(body.video_url || '').trim();
+    const videoUrl = isPhotoPost ? photoUrls[0] : rawVideoUrl;
+    if (!isPhotoPost && !isSafeMediaUrl(videoUrl)) {
+      return res
+        .status(400)
+        .json({ error: 'Valid http(s) video_url or photo_urls is required' });
     }
 
     const episodeNumber = Number(body.episode_number);
@@ -304,10 +321,12 @@ export function createAdminRouter(db, config, store = null) {
     const titleKm = String(body.title_km || `ភាគទី ${episodeNumber}`).trim();
     const captionEn = String(body.caption_en || '').trim();
     const captionKm = String(body.caption_km || captionEn).trim();
-    const streamType =
-      body.stream_type === 'hls' || videoUrl.toLowerCase().includes('.m3u8')
+    const dbStreamType =
+      !isPhotoPost &&
+      (body.stream_type === 'hls' || videoUrl.toLowerCase().includes('.m3u8'))
         ? 'hls'
         : 'mp4';
+    const thumbUrl = isPhotoPost ? photoUrls[0] : drama.poster_url;
     const durationSec = Math.max(5, Number(body.duration_sec) || 60);
 
     try {
@@ -316,9 +335,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type,
+            caption_en, caption_km, video_url, stream_type, photo_urls,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -328,8 +347,9 @@ export function createAdminRouter(db, config, store = null) {
           captionEn,
           captionKm,
           videoUrl,
-          streamType,
-          drama.poster_url,
+          dbStreamType,
+          JSON.stringify(photoUrls),
+          thumbUrl,
           durationSec,
         );
 
@@ -338,9 +358,14 @@ export function createAdminRouter(db, config, store = null) {
       ).run(dramaId, dramaId);
       db.exec('COMMIT');
 
-      const episode = db
+      const rawEpisode = db
         .prepare('SELECT * FROM episodes WHERE id = ?')
         .get(Number(info.lastInsertRowid));
+      const episode = {
+        ...rawEpisode,
+        photo_urls: photoUrls,
+        stream_type: isPhotoPost ? 'photo' : rawEpisode.stream_type,
+      };
       store?.invalidateCatalog();
       triggerR2Sync();
       const notifiedUsers = body.notify_users
@@ -364,11 +389,13 @@ export function createAdminRouter(db, config, store = null) {
       return res.status(400).json({ error: 'Invalid episode id' });
     }
     const ep = db
-      .prepare('SELECT id, drama_id, video_url FROM episodes WHERE id = ?')
+      .prepare('SELECT id, drama_id, video_url, photo_urls FROM episodes WHERE id = ?')
       .get(episodeId);
     if (!ep) {
       return res.status(404).json({ error: 'Episode not found' });
     }
+
+    const epPhotoUrls = parsePhotoUrls(ep.photo_urls);
 
     db.exec('BEGIN');
     try {
@@ -384,8 +411,8 @@ export function createAdminRouter(db, config, store = null) {
 
     store?.invalidateCatalog();
     triggerR2Sync();
-    // Only delete R2 video file when admin explicitly deletes the episode
-    cleanupR2Urls([ep.video_url]);
+    // Only delete R2 media files when admin explicitly deletes the episode
+    cleanupR2Urls([ep.video_url, ...epPhotoUrls]);
     return res.json({ ok: true, deleted_id: episodeId });
   });
 

@@ -59,7 +59,9 @@ export function VerticalPlayer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewedIdsRef = useRef<Set<number>>(new Set());
   const prewarmedUrlsRef = useRef<Set<string>>(new Set());
+  const touchStartXRef = useRef<number>(0);
   const touchStartYRef = useRef<number | null>(null);
+  const gestureAxisRef = useRef<'x' | 'y' | null>(null);
   const touchStartTimeRef = useRef<number>(0);
   const wheelLockRef = useRef<number>(0);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -212,13 +214,24 @@ export function VerticalPlayer({
     }
     swipeTargetIndexRef.current = null;
     pendingOffsetRef.current = 0;
+    gestureAxisRef.current = null;
+    touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
     touchStartTimeRef.current = Date.now();
   }
 
   function handleTouchMove(e: React.TouchEvent) {
     if (touchStartYRef.current === null) return;
+    const rawDx = e.touches[0].clientX - touchStartXRef.current;
     const rawDelta = e.touches[0].clientY - touchStartYRef.current;
+
+    if (gestureAxisRef.current === null) {
+      if (Math.abs(rawDx) < 6 && Math.abs(rawDelta) < 6) return;
+      gestureAxisRef.current =
+        Math.abs(rawDx) > Math.abs(rawDelta) * 1.1 ? 'x' : 'y';
+    }
+    if (gestureAxisRef.current === 'x') return;
+
     // Rubber-band damping at top/bottom bounds
     const atTop = safeIndex === 0 && rawDelta > 0;
     const atBottom = safeIndex >= visibleFeed.length - 1 && rawDelta < 0;
@@ -237,6 +250,12 @@ export function VerticalPlayer({
   function handleTouchEnd(e: React.TouchEvent) {
     if (touchStartYRef.current === null) return;
     cancelPendingDragFrame();
+    const axis = gestureAxisRef.current;
+    gestureAxisRef.current = null;
+    if (axis === 'x') {
+      touchStartYRef.current = null;
+      return;
+    }
     const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
     const elapsed = Date.now() - touchStartTimeRef.current;
     touchStartYRef.current = null;
@@ -266,6 +285,7 @@ export function VerticalPlayer({
 
   function handleTouchCancel() {
     cancelPendingDragFrame();
+    gestureAxisRef.current = null;
     touchStartYRef.current = null;
     applyPixelTransform(safeIndex, 0, true);
   }
