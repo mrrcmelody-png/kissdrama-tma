@@ -5,7 +5,7 @@ import { t } from '../lib/i18n';
 import { triggerHaptic } from '../lib/telegram';
 import { markEpisodeWatched } from '../lib/watched';
 import type { Drama, Episode, FeedItem, Lang, User } from '../types';
-import { CommentsDrawer } from './CommentsDrawer';
+import { CommentsDrawer, prefetchEpisodeComments } from './CommentsDrawer';
 import { EpisodeDrawer } from './EpisodeDrawer';
 import { VideoSlide } from './VideoSlide';
 
@@ -180,6 +180,9 @@ export function VerticalPlayer({
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
+      if (currentItem?.id) {
+        prefetchEpisodeComments(currentItem.id, 'top');
+      }
       for (const offset of [1, 2]) {
         const next = visibleFeed[safeIndex + offset];
         if (!next) continue;
@@ -525,6 +528,7 @@ export function VerticalPlayer({
       <CommentsDrawer
         open={commentsEpisodeId !== null}
         episodeId={commentsEpisodeId}
+        initialCount={currentItem?.comments_count ?? 0}
         searchLabel={(currentItem?.search_tag || '').trim()}
         lang={lang}
         currentUser={currentUser}

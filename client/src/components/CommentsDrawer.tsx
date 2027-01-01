@@ -29,9 +29,40 @@ import type { EpisodeComment, Lang, User } from '../types';
 const QUICK_EMOJIS = ['❤️', '😂', '🔥', '😭', '😍', '🥰', '👏'];
 const WAVE_BARS = [8, 14, 10, 18, 12, 16, 9, 13, 7];
 
+interface CachedCommentsEntry {
+  comments: EpisodeComment[];
+  totalCount: number;
+  r2Enabled: boolean;
+}
+
+const commentsCache = new Map<string, CachedCommentsEntry>();
+
+export function prefetchEpisodeComments(
+  episodeId: number,
+  sort: 'top' | 'newest' = 'top',
+) {
+  if (!episodeId || episodeId <= 0) return;
+  const key = `${episodeId}:${sort}`;
+  if (commentsCache.has(key)) return;
+  getEpisodeComments(episodeId, sort)
+    .then((res) => {
+      if (commentsCache.size > 80) {
+        const firstKey = commentsCache.keys().next().value;
+        if (firstKey) commentsCache.delete(firstKey);
+      }
+      commentsCache.set(key, {
+        comments: res.comments,
+        totalCount: res.totalCount,
+        r2Enabled: Boolean(res.r2Enabled),
+      });
+    })
+    .catch(() => {});
+}
+
 interface CommentsDrawerProps {
   open: boolean;
   episodeId: number | null;
+  initialCount?: number;
   searchLabel: string;
   lang: Lang;
   currentUser: User | null;
@@ -62,6 +93,7 @@ function formatVoiceDuration(sec?: number | null): string {
 export function CommentsDrawer({
   open,
   episodeId,
+  initialCount = 0,
   searchLabel,
   lang,
   currentUser,
@@ -79,7 +111,7 @@ export function CommentsDrawer({
   const [sortMode, setSortMode] = useState<'top' | 'newest'>('top');
   const [r2Enabled, setR2Enabled] = useState(false);
   const [comments, setComments] = useState<EpisodeComment[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(initialCount);
   const [draft, setDraft] = useState('');
   const [replyTarget, setReplyTarget] = useState<EpisodeComment | null>(null);
   const [expandedReplies, setExpandedReplies] = useState<Record<number, boolean>>(
@@ -90,6 +122,36 @@ export function CommentsDrawer({
   const [recordSec, setRecordSec] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
+  const [viewportMaxHeightPx, setViewportMaxHeightPx] = useState<number | null>(
+    null,
+  );
+
+  // Keep drawer + input box cleanly visible above the soft keyboard on iOS / Android WebViews
+  useEffect(() => {
+    if (!open) {
+      setKeyboardOffsetPx(0);
+      setViewportMaxHeightPx(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewport = () => {
+      const kbOffset = Math.max(
+        0,
+        Math.round(window.innerHeight - vv.height - vv.offsetTop),
+      );
+      setKeyboardOffsetPx(kbOffset);
+      setViewportMaxHeightPx(Math.round(vv.height * (kbOffset > 40 ? 0.94 : 0.72)));
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!recording) return;
@@ -102,20 +164,37 @@ export function CommentsDrawer({
   useEffect(() => {
     if (!open || !episodeId) return;
     let cancelled = false;
-    setLoading(true);
+    const cacheKey = `${episodeId}:${sortMode}`;
+    const cached = commentsCache.get(cacheKey);
+    if (cached) {
+      setComments(cached.comments);
+      setTotalCount(cached.totalCount);
+      setR2Enabled(cached.r2Enabled);
+      setLoading(false);
+    } else {
+      setComments([]);
+      setTotalCount(initialCount);
+      setLoading(true);
+    }
     setErrorMsg(null);
     setReplyTarget(null);
     setShowEmojis(false);
     getEpisodeComments(episodeId, sortMode)
       .then((res) => {
         if (cancelled) return;
-        setComments(res.comments);
-        setTotalCount(res.totalCount);
-        setR2Enabled(Boolean(res.r2Enabled));
-        onCountChange(episodeId, res.totalCount);
+        const entry: CachedCommentsEntry = {
+          comments: res.comments,
+          totalCount: res.totalCount,
+          r2Enabled: Boolean(res.r2Enabled),
+        };
+        commentsCache.set(cacheKey, entry);
+        setComments(entry.comments);
+        setTotalCount(entry.totalCount);
+        setR2Enabled(entry.r2Enabled);
+        onCountChange(episodeId, entry.totalCount);
       })
       .catch(() => {
-        if (!cancelled) setErrorMsg('Unable to load comments');
+        if (!cancelled && !cached) setErrorMsg('Unable to load comments');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -149,22 +228,77 @@ export function CommentsDrawer({
 
   async function handleSubmitText(e: React.FormEvent) {
     e.preventDefault();
-    if (!episodeId) return;
+    if (!episodeId || submitting) return;
     const text = draft.trim();
     if (!text) return;
 
-    setSubmitting(true);
+    const activeReply = replyTarget;
+    const tempId = -Date.now();
+    const authorName =
+      [currentUser?.first_name, currentUser?.last_name].filter(Boolean).join(' ').trim() ||
+      currentUser?.username ||
+      'Viewer';
+    const optimisticComment: EpisodeComment = {
+      id: tempId,
+      episode_id: episodeId,
+      author_name: authorName,
+      author_username: currentUser?.username ?? null,
+      author_photo_url: currentUser?.photo_url ?? null,
+      parent_id: activeReply ? activeReply.id : null,
+      body: text,
+      likes_count: 0,
+      created_at: new Date().toISOString(),
+      is_liked: false,
+      can_delete: true,
+      replies: [],
+    };
+
+    const nextOptimisticTotal = totalCount + 1;
+    triggerHaptic('light');
+    setDraft('');
+    setShowEmojis(false);
     setErrorMsg(null);
+    setSubmitting(true);
+    insertCommentIntoList(optimisticComment, nextOptimisticTotal);
+
     try {
       const res = await postEpisodeComment(episodeId, {
         body: text,
-        parentId: replyTarget ? replyTarget.id : null,
+        parentId: activeReply ? activeReply.id : null,
       });
-      triggerHaptic('light');
-      setDraft('');
-      setShowEmojis(false);
-      insertCommentIntoList(res.comment, res.totalCount);
+      setTotalCount(res.totalCount);
+      onCountChange(episodeId, res.totalCount);
+      setComments((prev) => {
+        const nextList = prev.map((c) => {
+          if (c.id === tempId) return res.comment;
+          if (activeReply && c.id === activeReply.id) {
+            return {
+              ...c,
+              replies: c.replies.map((r) => (r.id === tempId ? res.comment : r)),
+            };
+          }
+          return c;
+        });
+        commentsCache.set(`${episodeId}:${sortMode}`, {
+          comments: nextList,
+          totalCount: res.totalCount,
+          r2Enabled,
+        });
+        return nextList;
+      });
     } catch (err) {
+      // Rollback optimistic row on failure and restore draft
+      setTotalCount((tCount) => Math.max(0, tCount - 1));
+      onCountChange(episodeId, Math.max(0, totalCount));
+      setComments((prev) =>
+        prev
+          .filter((c) => c.id !== tempId)
+          .map((c) => ({
+            ...c,
+            replies: c.replies.filter((r) => r.id !== tempId),
+          })),
+      );
+      setDraft(text);
       const msg = err instanceof Error ? err.message : '';
       setErrorMsg(
         msg.includes('Authentication') ? strings.loginToComment : msg || 'Failed',
@@ -295,11 +429,19 @@ export function CommentsDrawer({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/20"
+      style={
+        keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : undefined
+      }
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[68dvh] w-full max-w-md flex-col rounded-t-2xl bg-white text-zinc-900 shadow-2xl"
+        style={
+          viewportMaxHeightPx
+            ? { height: `${viewportMaxHeightPx}px`, maxHeight: `${viewportMaxHeightPx}px` }
+            : undefined
+        }
+        className="flex h-[68dvh] w-full max-w-md flex-col rounded-t-2xl bg-white text-zinc-900 shadow-2xl transition-[height] duration-150"
       >
         {/* Top Search Bar (only shown if Admin entered search_tag) + X button */}
         <div
@@ -426,7 +568,11 @@ export function CommentsDrawer({
         </div>
 
         {/* Bottom Sticky Composer */}
-        <div className="border-t border-zinc-100 bg-white px-3 pt-2 pb-3 safe-bottom">
+        <div
+          className={`border-t border-zinc-100 bg-white px-3 pt-2 ${
+            keyboardOffsetPx > 20 ? 'pb-2' : 'pb-3 safe-bottom'
+          }`}
+        >
           {errorMsg && (
             <p className="mb-1.5 rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-[#FE2C55]">
               {errorMsg}
