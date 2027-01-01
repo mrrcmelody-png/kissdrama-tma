@@ -100,6 +100,7 @@ export function createEpisodesRouter(
         show_on_profile:
           row.show_on_profile === undefined ? true : Boolean(row.show_on_profile),
         is_pinned: Boolean(row.is_pinned),
+        search_tag: row.search_tag || '',
         real_views_count: (row.real_views_count ?? 0) + pending,
         is_liked: likedSet.has(row.id),
         is_favorite_drama: favoriteSet.has(row.drama_id),

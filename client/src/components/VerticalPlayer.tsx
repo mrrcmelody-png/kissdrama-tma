@@ -487,13 +487,7 @@ export function VerticalPlayer({
       <CommentsDrawer
         open={commentsEpisodeId !== null}
         episodeId={commentsEpisodeId}
-        searchLabel={
-          currentItem
-            ? lang === 'km'
-              ? currentItem.drama_title_km
-              : currentItem.drama_title_en
-            : strings.appName
-        }
+        searchLabel={(currentItem?.search_tag || '').trim()}
         lang={lang}
         currentUser={currentUser}
         onClose={() => setCommentsEpisodeId(null)}

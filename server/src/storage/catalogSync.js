@@ -140,9 +140,9 @@ export function importCatalogSnapshot(db, snapshot) {
   const insertEpisode = db.prepare(`
     INSERT OR IGNORE INTO episodes (
       id, drama_id, episode_number, title_en, title_km,
-      caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, is_pinned,
+      caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, is_pinned, search_tag,
       thumbnail_url, duration_sec, likes_count, views_count, real_views_count, comments_count, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertComment = db.prepare(`
@@ -244,6 +244,7 @@ export function importCatalogSnapshot(db, snapshot) {
           : JSON.stringify(ep.photo_urls || []),
         ep.show_on_profile === 0 || ep.show_on_profile === false ? 0 : 1,
         ep.is_pinned ? 1 : 0,
+        ep.search_tag || '',
         ep.thumbnail_url || '',
         ep.duration_sec || 60,
         ep.likes_count ?? 0,

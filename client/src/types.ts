@@ -63,6 +63,7 @@ export interface Episode {
   photo_urls?: string[];
   show_on_profile?: boolean;
   is_pinned?: boolean;
+  search_tag?: string;
   thumbnail_url: string;
   duration_sec: number;
   likes_count: number;

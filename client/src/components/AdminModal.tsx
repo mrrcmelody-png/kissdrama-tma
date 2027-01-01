@@ -91,6 +91,7 @@ export function AdminModal({
   const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
   const [epShowOnProfile, setEpShowOnProfile] = useState(true);
   const [epIsPinned, setEpIsPinned] = useState(false);
+  const [epSearchTag, setEpSearchTag] = useState('');
   const [epDuration, setEpDuration] = useState(60);
 
   const [busy, setBusy] = useState(false);
@@ -206,6 +207,7 @@ export function AdminModal({
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
           show_on_profile: epShowOnProfile,
           is_pinned: epIsPinned,
+          search_tag: epSearchTag.trim(),
           duration_sec: epPostKind === 'photo' ? 15 : epDuration,
           notify_users: notifyUsers,
         },
@@ -214,6 +216,7 @@ export function AdminModal({
       setEpTitleKm('');
       setEpTitleEn('');
       setEpCaption('');
+      setEpSearchTag('');
       setEpVideoUrl('');
       setEpPhotoUrls([]);
       setEpPhotoUrlInput('');
@@ -1097,6 +1100,12 @@ export function AdminModal({
                     value={epCaption}
                     onChange={(e) => setEpCaption(e.target.value)}
                     placeholder="Hook caption (optional)"
+                    className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                  <input
+                    value={epSearchTag}
+                    onChange={(e) => setEpSearchTag(e.target.value)}
+                    placeholder="Search លើ Comment (ទុកទទេបើមិនចង់ដាក់)"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
                   <div className="flex flex-wrap items-center gap-4">

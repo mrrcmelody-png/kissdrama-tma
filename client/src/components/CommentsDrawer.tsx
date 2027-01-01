@@ -301,19 +301,25 @@ export function CommentsDrawer({
         onClick={(e) => e.stopPropagation()}
         className="flex h-[68dvh] w-full max-w-md flex-col rounded-t-2xl bg-white text-zinc-900 shadow-2xl"
       >
-        {/* Top Search Bar + X button (matching TikTok screenshot) */}
-        <div className="flex items-center justify-between px-4 pt-3 pb-1">
-          <button
-            type="button"
-            onClick={() => onSearchTopic(searchLabel)}
-            className="flex min-w-0 items-center gap-1 text-left text-[13px]"
-          >
-            <span className="shrink-0 text-zinc-500">Search:</span>
-            <span className="truncate font-semibold text-[#1d4ed8]">
-              {searchLabel}
-            </span>
-            <Search className="h-3.5 w-3.5 shrink-0 text-[#1d4ed8]" />
-          </button>
+        {/* Top Search Bar (only shown if Admin entered search_tag) + X button */}
+        <div
+          className={`flex items-center px-4 pt-3 pb-1 ${
+            searchLabel.trim() ? 'justify-between' : 'justify-end'
+          }`}
+        >
+          {searchLabel.trim() && (
+            <button
+              type="button"
+              onClick={() => onSearchTopic(searchLabel)}
+              className="flex min-w-0 items-center gap-1 text-left text-[13px]"
+            >
+              <span className="shrink-0 text-zinc-500">Search:</span>
+              <span className="truncate font-semibold text-[#1d4ed8]">
+                {searchLabel}
+              </span>
+              <Search className="h-3.5 w-3.5 shrink-0 text-[#1d4ed8]" />
+            </button>
+          )}
 
           <button
             type="button"

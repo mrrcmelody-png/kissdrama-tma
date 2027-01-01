@@ -333,6 +333,7 @@ export function createAdminRouter(db, config, store = null) {
     const showOnProfile =
       body.show_on_profile === false || body.show_on_profile === 0 ? 0 : 1;
     const isPinned = body.is_pinned ? 1 : 0;
+    const searchTag = String(body.search_tag || '').trim().slice(0, 120);
     const durationSec = Math.max(5, Number(body.duration_sec) || 60);
 
     try {
@@ -341,9 +342,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, is_pinned,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, is_pinned, search_tag,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -357,6 +358,7 @@ export function createAdminRouter(db, config, store = null) {
           JSON.stringify(photoUrls),
           showOnProfile,
           isPinned,
+          searchTag,
           thumbUrl,
           durationSec,
         );
