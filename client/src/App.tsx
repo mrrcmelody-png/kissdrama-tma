@@ -47,7 +47,7 @@ export function App() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedLoading, setFeedLoading] = useState(true);
   const [resumeTimeSec, setResumeTimeSec] = useState(0);
-  const [muted, setMuted] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [autoPlayNext, setAutoPlayNext] = useState(true);
 
   const [allDramas, setAllDramas] = useState<Drama[]>([]);
@@ -313,6 +313,7 @@ export function App() {
               setActiveIndex(idx);
             }}
             onToggleMute={() => setMuted((m) => !m)}
+            onAutoMuteFallback={() => setMuted(true)}
             onToggleLike={handleToggleLike}
             onToggleFavorite={handleToggleFavorite}
             onOpenDramaDetail={(id) => setDetailDramaId(id)}

@@ -24,6 +24,7 @@ interface VideoSlideProps {
   autoPlayNext: boolean;
   initialTimeSec?: number;
   onToggleMute: () => void;
+  onAutoMuteFallback?: () => void;
   onCycleSpeed: () => void;
   onLike: (item: FeedItem, forceLike?: boolean) => void;
   onToggleFavorite: (dramaId: number) => void;
@@ -44,6 +45,7 @@ export function VideoSlide({
   autoPlayNext,
   initialTimeSec = 0,
   onToggleMute,
+  onAutoMuteFallback,
   onCycleSpeed,
   onLike,
   onToggleFavorite,
@@ -122,7 +124,9 @@ export function VideoSlide({
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
+          // Browser blocked unmuted autoplay without prior tap; fall back cleanly
           video.muted = true;
+          onAutoMuteFallback?.();
           video.play().catch(() => setPaused(true));
         });
       }
@@ -156,6 +160,7 @@ export function VideoSlide({
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
+      video.muted = muted;
       video.play().catch(() => {});
       setPaused(false);
       flashState(false);

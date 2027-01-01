@@ -19,6 +19,7 @@ interface VerticalPlayerProps {
   resumeTimeSec?: number;
   onChangeIndex: (nextIndex: number) => void;
   onToggleMute: () => void;
+  onAutoMuteFallback?: () => void;
   onToggleLike: (item: FeedItem, forceLike?: boolean) => void;
   onToggleFavorite: (dramaId: number) => void;
   onOpenDramaDetail: (dramaId: number) => void;
@@ -35,6 +36,7 @@ export function VerticalPlayer({
   resumeTimeSec = 0,
   onChangeIndex,
   onToggleMute,
+  onAutoMuteFallback,
   onToggleLike,
   onToggleFavorite,
   onOpenDramaDetail,
@@ -197,6 +199,7 @@ export function VerticalPlayer({
                 autoPlayNext={autoPlayNext}
                 initialTimeSec={isActive ? resumeTimeSec : 0}
                 onToggleMute={onToggleMute}
+                onAutoMuteFallback={onAutoMuteFallback}
                 onCycleSpeed={() =>
                   setSpeedIdx((prev) => (prev + 1) % PLAYBACK_SPEEDS.length)
                 }
