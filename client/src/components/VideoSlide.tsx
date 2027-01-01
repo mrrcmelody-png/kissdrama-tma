@@ -1,13 +1,5 @@
 import Hls from 'hls.js';
-import {
-  Check,
-  Heart,
-  Pause,
-  Play,
-  Plus,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Check, Heart, Pause, Play, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { formatCount, t } from '../lib/i18n';
 import type { FeedItem, Lang } from '../types';
@@ -17,12 +9,9 @@ interface VideoSlideProps {
   lang: Lang;
   isActive: boolean;
   shouldLoad: boolean;
-  muted: boolean;
   playbackRate: number;
   autoPlayNext: boolean;
   initialTimeSec?: number;
-  onToggleMute: () => void;
-  onAutoMuteFallback?: () => void;
   onCycleSpeed: () => void;
   onLike: (item: FeedItem, forceLike?: boolean) => void;
   onToggleFavorite: (dramaId: number) => void;
@@ -38,12 +27,9 @@ export function VideoSlide({
   lang,
   isActive,
   shouldLoad,
-  muted,
   playbackRate,
   autoPlayNext,
   initialTimeSec = 0,
-  onToggleMute,
-  onAutoMuteFallback,
   onCycleSpeed,
   onLike,
   onToggleFavorite,
@@ -114,18 +100,38 @@ export function VideoSlide({
     const video = videoRef.current;
     if (!video || !shouldLoad) return;
 
-    video.muted = muted;
+    video.muted = false;
     video.playbackRate = playbackRate;
+
+    let removeUnlockListener: (() => void) | null = null;
 
     if (isActive) {
       setPaused(false);
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
-          // Browser blocked unmuted autoplay without prior tap; fall back cleanly
+          // If browser blocks initial unmuted autoplay before first touch,
+          // start muted briefly and unmute immediately on first user gesture.
           video.muted = true;
-          onAutoMuteFallback?.();
           video.play().catch(() => setPaused(true));
+
+          const unlockAudio = () => {
+            if (videoRef.current) {
+              videoRef.current.muted = false;
+              videoRef.current.play().catch(() => {});
+            }
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+          };
+          window.addEventListener('pointerdown', unlockAudio, { once: true });
+          window.addEventListener('touchstart', unlockAudio, { once: true });
+          window.addEventListener('keydown', unlockAudio, { once: true });
+          removeUnlockListener = () => {
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+          };
         });
       }
     } else {
@@ -135,13 +141,11 @@ export function VideoSlide({
       }
       setProgress(0);
     }
-  }, [isActive, shouldLoad]);
 
-  useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.muted = muted;
-    }
-  }, [muted]);
+    return () => {
+      removeUnlockListener?.();
+    };
+  }, [isActive, shouldLoad]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -158,7 +162,7 @@ export function VideoSlide({
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
-      video.muted = muted;
+      video.muted = false;
       video.play().catch(() => {});
       setPaused(false);
       flashState(false);
@@ -486,19 +490,6 @@ export function VideoSlide({
               className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs"
             >
               {strings.allEpisodes} ({item.drama_total_episodes})
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-white"
-              aria-label="Toggle Mute"
-            >
-              {muted ? (
-                <VolumeX className="h-3.5 w-3.5 text-[#FE2C55]" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5 text-white" />
-              )}
             </button>
 
             <button

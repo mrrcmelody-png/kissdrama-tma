@@ -44,7 +44,6 @@ export function App() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedLoading, setFeedLoading] = useState(true);
   const [resumeTimeSec, setResumeTimeSec] = useState(0);
-  const [muted, setMuted] = useState(false);
   const [autoPlayNext, setAutoPlayNext] = useState(true);
 
   const [allDramas, setAllDramas] = useState<Drama[]>([]);
@@ -301,7 +300,6 @@ export function App() {
             feed={feed}
             activeIndex={activeIndex}
             lang={lang}
-            muted={muted}
             autoPlayNext={autoPlayNext}
             loading={feedLoading}
             resumeTimeSec={resumeTimeSec}
@@ -309,8 +307,6 @@ export function App() {
               setResumeTimeSec(0);
               setActiveIndex(idx);
             }}
-            onToggleMute={() => setMuted((m) => !m)}
-            onAutoMuteFallback={() => setMuted(true)}
             onToggleLike={handleToggleLike}
             onToggleFavorite={handleToggleFavorite}
             onOpenDramaDetail={(id) => setDetailDramaId(id)}
@@ -339,10 +335,8 @@ export function App() {
             authMode={authMode}
             lang={lang}
             autoPlayNext={autoPlayNext}
-            startMuted={muted}
             onChangeLang={setLang}
             onToggleAutoPlayNext={() => setAutoPlayNext((v) => !v)}
-            onToggleStartMuted={() => setMuted((v) => !v)}
             onOpenAdmin={() => setAdminOpen(true)}
           />
         )}

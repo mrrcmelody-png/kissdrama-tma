@@ -4,7 +4,6 @@ import {
   Clapperboard,
   Globe,
   ShieldCheck,
-  VolumeX,
   Zap,
 } from 'lucide-react';
 import { t } from '../lib/i18n';
@@ -15,10 +14,8 @@ interface ProfileViewProps {
   authMode: 'telegram' | 'dev';
   lang: Lang;
   autoPlayNext: boolean;
-  startMuted: boolean;
   onChangeLang: (lang: Lang) => void;
   onToggleAutoPlayNext: () => void;
-  onToggleStartMuted: () => void;
   onOpenAdmin: () => void;
 }
 
@@ -27,10 +24,8 @@ export function ProfileView({
   authMode,
   lang,
   autoPlayNext,
-  startMuted,
   onChangeLang,
   onToggleAutoPlayNext,
-  onToggleStartMuted,
   onOpenAdmin,
 }: ProfileViewProps) {
   const strings = t(lang);
@@ -130,20 +125,6 @@ export function ProfileView({
               </span>
             </div>
             <TogglePill active={autoPlayNext} />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleStartMuted}
-            className="flex w-full items-center justify-between rounded-2xl bg-white/[0.04] px-3 py-2.5 text-left"
-          >
-            <div className="flex items-center gap-2.5">
-              <VolumeX className="h-4 w-4 text-white/80" />
-              <span className="text-sm font-semibold text-white">
-                {strings.startMuted}
-              </span>
-            </div>
-            <TogglePill active={startMuted} />
           </button>
         </div>
 
