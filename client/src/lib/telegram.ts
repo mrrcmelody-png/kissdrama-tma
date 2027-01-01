@@ -102,15 +102,22 @@ export function openTelegramChatUrl(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
+const DEFAULT_MINI_APP_LINK_BASE = 'https://t.me/LinFaFaVIP_bot/GroupVIP8';
+
 export function buildMiniAppShareUrl(
   miniAppLinkBase: string | null,
   dramaId: number,
   episodeNum: number,
 ): string {
-  if (miniAppLinkBase && miniAppLinkBase.startsWith('https://t.me/')) {
-    return `${miniAppLinkBase.replace(/\/+$/, '')}?startapp=d${dramaId}_e${episodeNum}`;
+  const base = (
+    miniAppLinkBase && miniAppLinkBase.startsWith('https://t.me/')
+      ? miniAppLinkBase
+      : DEFAULT_MINI_APP_LINK_BASE
+  ).replace(/\/+$/, '');
+  if (!dramaId || dramaId <= 0) {
+    return base;
   }
-  return `${window.location.origin}/?drama=${dramaId}&ep=${episodeNum}`;
+  return `${base}?startapp=d${dramaId}_e${episodeNum}`;
 }
 
 export async function copyTextToClipboard(text: string): Promise<boolean> {

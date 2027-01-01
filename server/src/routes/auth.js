@@ -9,10 +9,10 @@ export function resolveMiniAppLinkBase(config) {
   if (config.miniAppUrl) {
     return config.miniAppUrl.replace(/\/+$/, '');
   }
-  const username = (config.botUsername || '').replace(/^@/, '').trim();
-  if (!username) return null;
-  if (config.miniAppShortName) {
-    return `https://t.me/${username}/${config.miniAppShortName.replace(/^\/+/, '')}`;
+  const username = (config.botUsername || 'LinFaFaVIP_bot').replace(/^@/, '').trim();
+  const shortName = (config.miniAppShortName || 'GroupVIP8').replace(/^\/+/, '').trim();
+  if (shortName) {
+    return `https://t.me/${username}/${shortName}`;
   }
   return `https://t.me/${username}`;
 }

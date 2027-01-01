@@ -31,10 +31,13 @@ export function ShareSheet({
   const strings = t(lang);
   const [copied, setCopied] = useState(false);
 
-  if (!open || !dramaId) return null;
+  if (!open || dramaId === null) return null;
 
   const shareUrl = buildMiniAppShareUrl(miniAppLinkBase, dramaId, episodeNumber);
-  const shareText = `🎬 ${title} (EP ${episodeNumber}) — Watch on KissDrama!`;
+  const shareText =
+    dramaId > 0
+      ? `🎬 ${title} (EP ${episodeNumber}) — Watch on KissDrama!`
+      : `🎬 ${title} — Watch on KissDrama!`;
 
   async function handleCopy() {
     const ok = await copyTextToClipboard(shareUrl);
