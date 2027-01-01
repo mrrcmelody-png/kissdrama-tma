@@ -8,9 +8,13 @@ import {
   Share2,
   UserPlus,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
+import {
+  getCachedVideoThumb,
+  requestVideoThumbSnapshot,
+} from '../lib/videoThumb';
 import type { AdminProfile, FeedItem, Lang, User } from '../types';
 
 interface AdminProfileModalProps {
@@ -338,11 +342,11 @@ export function AdminProfileModal({
                 }}
                 className="group relative aspect-[3/4] w-full overflow-hidden bg-neutral-900"
               >
-                <img
-                  src={item.thumbnail_url || item.drama_poster_url}
+                <VideoFrameThumb
+                  videoUrl={item.video_url}
+                  fallbackUrl={item.thumbnail_url || item.drama_poster_url}
+                  streamType={item.stream_type}
                   alt={lang === 'km' ? item.title_km : item.title_en}
-                  className="h-full w-full object-cover transition-transform duration-300 group-active:scale-95"
-                  loading="lazy"
                 />
 
                 {/* Top-left Pinned badge */}
@@ -387,5 +391,48 @@ export function AdminProfileModal({
         </div>
       </div>
     </div>
+  );
+}
+
+function VideoFrameThumb({
+  videoUrl,
+  fallbackUrl,
+  streamType,
+  alt,
+}: {
+  videoUrl: string;
+  fallbackUrl: string;
+  streamType: string;
+  alt: string;
+}) {
+  const needsCapture =
+    streamType === 'mp4' &&
+    (!fallbackUrl || fallbackUrl.endsWith('.svg')) &&
+    videoUrl.startsWith('http');
+  const [src, setSrc] = useState<string>(() =>
+    needsCapture ? getCachedVideoThumb(videoUrl) || fallbackUrl : fallbackUrl,
+  );
+
+  useEffect(() => {
+    if (!needsCapture) {
+      setSrc(fallbackUrl);
+      return;
+    }
+    const cached = getCachedVideoThumb(videoUrl);
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    setSrc(fallbackUrl);
+    return requestVideoThumbSnapshot(videoUrl, (captured) => setSrc(captured));
+  }, [videoUrl, fallbackUrl, needsCapture]);
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className="h-full w-full object-cover transition-transform duration-300 group-active:scale-95"
+      loading="lazy"
+    />
   );
 }

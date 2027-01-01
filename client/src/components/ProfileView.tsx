@@ -21,9 +21,13 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
+import {
+  getCachedVideoThumb,
+  requestVideoThumbSnapshot,
+} from '../lib/videoThumb';
 import type {
   AdminProfile,
   Drama,
@@ -721,11 +725,11 @@ function EpisodeThumbGrid({
             }}
             className="group relative aspect-[3/4] w-full overflow-hidden bg-neutral-900"
           >
-            <img
-              src={item.thumbnail_url || item.drama_poster_url}
+            <EpisodeGridThumb
+              videoUrl={item.video_url}
+              fallbackUrl={item.thumbnail_url || item.drama_poster_url}
+              streamType={item.stream_type}
               alt={item.title_en}
-              className="h-full w-full object-cover transition-transform duration-300 group-active:scale-95"
-              loading="lazy"
             />
             {isPinned && (
               <span className="absolute top-1.5 left-1.5 z-10 rounded bg-[#FE2C55] px-1.5 py-0.5 text-[10px] font-bold text-white shadow">
@@ -741,6 +745,49 @@ function EpisodeThumbGrid({
         );
       })}
     </div>
+  );
+}
+
+function EpisodeGridThumb({
+  videoUrl,
+  fallbackUrl,
+  streamType,
+  alt,
+}: {
+  videoUrl: string;
+  fallbackUrl: string;
+  streamType: string;
+  alt: string;
+}) {
+  const needsCapture =
+    streamType === 'mp4' &&
+    (!fallbackUrl || fallbackUrl.endsWith('.svg')) &&
+    videoUrl.startsWith('http');
+  const [src, setSrc] = useState<string>(() =>
+    needsCapture ? getCachedVideoThumb(videoUrl) || fallbackUrl : fallbackUrl,
+  );
+
+  useEffect(() => {
+    if (!needsCapture) {
+      setSrc(fallbackUrl);
+      return;
+    }
+    const cached = getCachedVideoThumb(videoUrl);
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    setSrc(fallbackUrl);
+    return requestVideoThumbSnapshot(videoUrl, (captured) => setSrc(captured));
+  }, [videoUrl, fallbackUrl, needsCapture]);
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className="h-full w-full object-cover transition-transform duration-300 group-active:scale-95"
+      loading="lazy"
+    />
   );
 }
 

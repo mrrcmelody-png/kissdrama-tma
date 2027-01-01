@@ -11,6 +11,10 @@ import {
   getDramaDetail,
   uploadFileDirectToR2,
 } from '../lib/api';
+import {
+  captureVideoThumbnailFromFile,
+  captureVideoThumbnailFromUrl,
+} from '../lib/videoThumb';
 import { t } from '../lib/i18n';
 import type { Drama, Episode, Lang } from '../types';
 
@@ -86,6 +90,7 @@ export function AdminModal({
   const [epTitleEn, setEpTitleEn] = useState('');
   const [epCaption, setEpCaption] = useState('');
   const [epVideoUrl, setEpVideoUrl] = useState('');
+  const [epThumbUrl, setEpThumbUrl] = useState('');
   const [epPostKind, setEpPostKind] = useState<'video' | 'photo'>('video');
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
   const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
@@ -204,6 +209,7 @@ export function AdminModal({
           caption_en: epCaption.trim(),
           caption_km: epCaption.trim(),
           video_url: epPostKind === 'photo' ? epPhotoUrls[0] : epVideoUrl.trim(),
+          thumbnail_url: epPostKind === 'video' && epThumbUrl.trim() ? epThumbUrl.trim() : undefined,
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
           show_on_profile: epShowOnProfile,
           is_pinned: epIsPinned,
@@ -218,6 +224,7 @@ export function AdminModal({
       setEpCaption('');
       setEpSearchTag('');
       setEpVideoUrl('');
+      setEpThumbUrl('');
       setEpPhotoUrls([]);
       setEpPhotoUrlInput('');
       setMessage(
@@ -229,6 +236,34 @@ export function AdminModal({
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to add post');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCaptureThumbFromUrl() {
+    const url = epVideoUrl.trim();
+    if (!url || !r2Configured) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const captured = await captureVideoThumbnailFromUrl(url);
+      if (!captured?.blob) {
+        setMessage('Cannot capture frame from this video URL (CORS blocked).');
+        return;
+      }
+      setEpDuration(captured.durationSec);
+      const thumbPublicUrl = await uploadFileDirectToR2(
+        captured.blob,
+        'posters',
+        adminKey || undefined,
+        undefined,
+        `video-thumb-${Date.now()}.jpg`,
+      );
+      setEpThumbUrl(thumbPublicUrl);
+      setMessage('Captured video thumbnail uploaded to Cloudflare R2!');
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Capture failed');
     } finally {
       setBusy(false);
     }
@@ -323,7 +358,24 @@ export function AdminModal({
         setMessage('Admin cover uploaded to Cloudflare R2! Click Save Admin Profile.');
       } else {
         setEpVideoUrl(publicUrl);
-        setMessage('Video uploaded to Cloudflare R2!');
+        // Automatically capture a JPEG thumbnail frame from the uploaded video file
+        const captured = await captureVideoThumbnailFromFile(file);
+        if (captured) {
+          setEpDuration(captured.durationSec);
+          if (r2Configured) {
+            const thumbPublicUrl = await uploadFileDirectToR2(
+              captured.blob,
+              'posters',
+              adminKey || undefined,
+              undefined,
+              `video-thumb-${Date.now()}.jpg`,
+            ).catch(() => null);
+            if (thumbPublicUrl) {
+              setEpThumbUrl(thumbPublicUrl);
+            }
+          }
+        }
+        setMessage('Video + Thumbnail uploaded to Cloudflare R2!');
       }
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'R2 upload failed');
@@ -978,30 +1030,63 @@ export function AdminModal({
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
                   {epPostKind === 'video' ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        required
-                        value={epVideoUrl}
-                        onChange={(e) => setEpVideoUrl(e.target.value)}
-                        placeholder="Video URL (.mp4 or .m3u8 HLS)"
-                        className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
-                      />
-                      {r2Configured && (
-                        <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
-                          <Cloud className="h-3.5 w-3.5 text-[#FFB629]" />
-                          <span>Upload</span>
-                          <input
-                            type="file"
-                            accept="video/mp4,video/webm,video/quicktime"
-                            className="hidden"
-                            disabled={busy}
-                            onChange={(e) => {
-                              handleR2Upload(e.target.files?.[0], 'videos');
-                              e.target.value = '';
-                            }}
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <input
+                          required
+                          value={epVideoUrl}
+                          onChange={(e) => setEpVideoUrl(e.target.value)}
+                          placeholder="Video URL (.mp4 or .m3u8 HLS)"
+                          className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#E52E2E]"
+                        />
+                        {r2Configured && (
+                          <label className="flex cursor-pointer items-center gap-1 rounded-xl bg-white/10 px-3 py-2 text-[11px] font-bold text-white hover:bg-white/20">
+                            <Cloud className="h-3.5 w-3.5 text-[#FFB629]" />
+                            <span>Upload</span>
+                            <input
+                              type="file"
+                              accept="video/mp4,video/webm,video/quicktime"
+                              className="hidden"
+                              disabled={busy}
+                              onChange={(e) => {
+                                handleR2Upload(e.target.files?.[0], 'videos');
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      {/* Captured / Custom Video Thumbnail Preview */}
+                      <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 p-2">
+                        {epThumbUrl ? (
+                          <img
+                            src={epThumbUrl}
+                            alt="Video thumbnail"
+                            className="h-12 w-9 shrink-0 rounded object-cover ring-1 ring-white/20"
                           />
-                        </label>
-                      )}
+                        ) : (
+                          <div className="flex h-12 w-9 shrink-0 items-center justify-center rounded bg-zinc-900 text-[9px] text-white/40">
+                            Thumb
+                          </div>
+                        )}
+                        <input
+                          value={epThumbUrl}
+                          onChange={(e) => setEpThumbUrl(e.target.value)}
+                          placeholder="Thumbnail URL (auto-captured on video upload)"
+                          className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-[11px] text-white outline-none"
+                        />
+                        {r2Configured && epVideoUrl.trim() && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={handleCaptureThumbFromUrl}
+                            className="shrink-0 rounded-lg bg-[#20D5EC] px-2.5 py-1.5 text-[10px] font-extrabold text-black active:scale-95 disabled:opacity-50"
+                          >
+                            ចាប់រូប
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-2.5">

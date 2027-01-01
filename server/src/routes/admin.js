@@ -329,7 +329,12 @@ export function createAdminRouter(db, config, store = null) {
       (body.stream_type === 'hls' || videoUrl.toLowerCase().includes('.m3u8'))
         ? 'hls'
         : 'mp4';
-    const thumbUrl = isPhotoPost ? photoUrls[0] : drama.poster_url;
+    const rawThumb = String(body.thumbnail_url || '').trim();
+    const thumbUrl = isPhotoPost
+      ? photoUrls[0]
+      : isSafeMediaUrl(rawThumb)
+        ? rawThumb
+        : drama.poster_url;
     const showOnProfile =
       body.show_on_profile === false || body.show_on_profile === 0 ? 0 : 1;
     const isPinned = body.is_pinned ? 1 : 0;
@@ -419,9 +424,22 @@ export function createAdminRouter(db, config, store = null) {
           ? 1
           : 0
         : ep.is_pinned;
-    db.prepare(
-      'UPDATE episodes SET show_on_profile = ?, is_pinned = ? WHERE id = ?',
-    ).run(nextProfile, nextPinned, episodeId);
+    const rawThumb =
+      typeof req.body?.thumbnail_url === 'string'
+        ? req.body.thumbnail_url.trim()
+        : '';
+    if (rawThumb && !isSafeMediaUrl(rawThumb)) {
+      return res.status(400).json({ error: 'Valid thumbnail_url required' });
+    }
+    if (rawThumb) {
+      db.prepare(
+        'UPDATE episodes SET show_on_profile = ?, is_pinned = ?, thumbnail_url = ? WHERE id = ?',
+      ).run(nextProfile, nextPinned, rawThumb, episodeId);
+    } else {
+      db.prepare(
+        'UPDATE episodes SET show_on_profile = ?, is_pinned = ? WHERE id = ?',
+      ).run(nextProfile, nextPinned, episodeId);
+    }
     store?.invalidateCatalog();
     triggerR2Sync();
     return res.json({

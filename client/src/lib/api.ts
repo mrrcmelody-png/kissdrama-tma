@@ -280,16 +280,19 @@ export function requestR2UploadUrl(
 }
 
 export async function uploadFileDirectToR2(
-  file: File,
+  file: Blob,
   folder: 'videos' | 'posters',
   adminKey?: string,
   onProgress?: (pct: number) => void,
+  filenameOverride?: string,
 ): Promise<string> {
   const fallbackType =
-    folder === 'posters' ? 'image/webp' : 'video/mp4';
+    folder === 'posters' ? 'image/jpeg' : 'video/mp4';
   const contentType = file.type || fallbackType;
+  const filename =
+    filenameOverride || (file instanceof File ? file.name : `upload-${Date.now()}.jpg`);
   const { uploadUrl, publicUrl } = await requestR2UploadUrl(
-    { filename: file.name, contentType, folder },
+    { filename, contentType, folder },
     adminKey,
   );
 
@@ -355,6 +358,7 @@ export function adminAddEpisode(
     caption_en: string;
     caption_km: string;
     video_url?: string;
+    thumbnail_url?: string;
     photo_urls?: string[];
     show_on_profile?: boolean;
     is_pinned?: boolean;
