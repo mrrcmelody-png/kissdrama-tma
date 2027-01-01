@@ -4,7 +4,6 @@ import {
   Heart,
   Plus,
   Search,
-  Shuffle,
   Volume2,
   X,
 } from 'lucide-react';
@@ -234,6 +233,8 @@ export function DiscoverView({
                     onClick={() => {
                       triggerHaptic('light');
                       setFilterTab(key);
+                      setShuffleSeed(Math.floor(Math.random() * 1_000_000) + 1);
+                      setWatchedVersion((v) => v + 1);
                     }}
                     className={`relative shrink-0 py-2.5 text-[14px] transition-colors ${
                       active ? 'font-bold text-black' : 'font-medium text-neutral-500'
@@ -248,30 +249,19 @@ export function DiscoverView({
               })}
             </div>
 
-            <div className="ml-1 flex shrink-0 items-center gap-1.5">
-              {isAdmin && onAdminAdd && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    onAdminAdd();
-                  }}
-                  className="flex shrink-0 items-center gap-0.5 rounded-full bg-black px-2.5 py-1 text-[11px] font-bold text-white active:scale-95"
-                >
-                  <Plus className="h-3 w-3 stroke-[2.5]" />
-                  <span>Add</span>
-                </button>
-              )}
+            {isAdmin && onAdminAdd && (
               <button
                 type="button"
-                onClick={handleReshuffle}
-                title="Random"
-                className="flex shrink-0 items-center gap-1 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-bold text-neutral-700 active:scale-95"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onAdminAdd();
+                }}
+                className="ml-1 flex shrink-0 items-center gap-0.5 rounded-full bg-black px-2.5 py-1 text-[11px] font-bold text-white active:scale-95"
               >
-                <Shuffle className="h-3 w-3 text-[#FE2C55]" />
-                <span>{lang === 'km' ? 'ប្ដូរថ្មី' : 'Shuffle'}</span>
+                <Plus className="h-3 w-3 stroke-[2.5]" />
+                <span>Add</span>
               </button>
-            </div>
+            )}
           </div>
         </div>
       </div>
