@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import {
   createR2PresignedPutUrl,
+  deleteR2ObjectByUrl,
   sanitizeUploadParams,
 } from '../storage/r2.js';
 
@@ -35,6 +37,22 @@ function constantTimeMatch(a, b) {
 
 export function createAdminRouter(db, config, store = null) {
   const router = express.Router();
+
+  function triggerR2Sync() {
+    if (!config.r2?.enabled || config.r2?.skipNetworkSync) return;
+    syncCatalogToR2(db, config.r2).catch((err) => {
+      console.error('[r2-sync] snapshot upload failed:', err.message);
+    });
+  }
+
+  function cleanupR2Urls(urls) {
+    if (!config.r2?.enabled || config.r2?.skipNetworkSync) return;
+    for (const url of urls) {
+      deleteR2ObjectByUrl(config.r2, url).catch((err) => {
+        console.error('[r2-delete] object cleanup failed:', err.message);
+      });
+    }
+  }
 
   function isAuthorized(req) {
     const providedKey = (req.headers['x-admin-key'] || '').toString().trim();
@@ -153,6 +171,7 @@ export function createAdminRouter(db, config, store = null) {
       .prepare('SELECT * FROM dramas WHERE id = ?')
       .get(Number(info.lastInsertRowid));
     store?.invalidateCatalog();
+    triggerR2Sync();
     return res.status(201).json({
       drama: {
         ...created,
@@ -169,11 +188,22 @@ export function createAdminRouter(db, config, store = null) {
     if (!Number.isInteger(dramaId) || dramaId <= 0) {
       return res.status(400).json({ error: 'Invalid drama id' });
     }
-    const result = db.prepare('DELETE FROM dramas WHERE id = ?').run(dramaId);
-    if (result.changes === 0) {
+    const drama = db
+      .prepare('SELECT poster_url FROM dramas WHERE id = ?')
+      .get(dramaId);
+    if (!drama) {
       return res.status(404).json({ error: 'Drama not found' });
     }
+    const epUrls = db
+      .prepare('SELECT video_url FROM episodes WHERE drama_id = ?')
+      .all(dramaId)
+      .map((e) => e.video_url);
+
+    db.prepare('DELETE FROM dramas WHERE id = ?').run(dramaId);
     store?.invalidateCatalog();
+    triggerR2Sync();
+    // Only delete R2 media files when admin explicitly deletes the drama
+    cleanupR2Urls([drama.poster_url, ...epUrls]);
     return res.json({ ok: true, deleted_id: dramaId });
   });
 
@@ -243,6 +273,7 @@ export function createAdminRouter(db, config, store = null) {
         .prepare('SELECT * FROM episodes WHERE id = ?')
         .get(Number(info.lastInsertRowid));
       store?.invalidateCatalog();
+      triggerR2Sync();
       return res.status(201).json({ episode });
     } catch (err) {
       db.exec('ROLLBACK');
@@ -261,7 +292,7 @@ export function createAdminRouter(db, config, store = null) {
       return res.status(400).json({ error: 'Invalid episode id' });
     }
     const ep = db
-      .prepare('SELECT id, drama_id FROM episodes WHERE id = ?')
+      .prepare('SELECT id, drama_id, video_url FROM episodes WHERE id = ?')
       .get(episodeId);
     if (!ep) {
       return res.status(404).json({ error: 'Episode not found' });
@@ -280,6 +311,9 @@ export function createAdminRouter(db, config, store = null) {
     }
 
     store?.invalidateCatalog();
+    triggerR2Sync();
+    // Only delete R2 video file when admin explicitly deletes the episode
+    cleanupR2Urls([ep.video_url]);
     return res.json({ ok: true, deleted_id: episodeId });
   });
 

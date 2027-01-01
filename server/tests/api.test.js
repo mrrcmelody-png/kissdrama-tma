@@ -12,8 +12,13 @@ import { initDatabase } from '../src/db.js';
 import { createRateLimiter } from '../src/middleware/rateLimit.js';
 import { seedDatabase } from '../src/seed.js';
 import {
+  exportCatalogSnapshot,
+  importCatalogSnapshot,
+} from '../src/storage/catalogSync.js';
+import {
   createR2PresignedPutUrl,
   sanitizeUploadParams,
+  signR2Request,
 } from '../src/storage/r2.js';
 
 const TEST_BOT_TOKEN = '123456789:TEST_BOT_TOKEN_FOR_UNIT_TESTS';
@@ -93,6 +98,7 @@ test('KissDrama REST API end-to-end flow', async (t) => {
       bucket: 'kissdrama-media',
       publicUrl: 'https://cdn.example.com',
       enabled: true,
+      skipNetworkSync: true,
     },
   });
 
@@ -449,4 +455,65 @@ test('createR2PresignedPutUrl generates deterministic SigV4 presigned URL', () =
     folder: 'posters',
   });
   assert.equal(bad.ok, false);
+});
+
+test('exportCatalogSnapshot and importCatalogSnapshot preserve uploaded dramas across fresh DB', () => {
+  const sourceDb = initDatabase(':memory:');
+  seedDatabase(sourceDb);
+
+  const info = sourceDb
+    .prepare(
+      `INSERT INTO dramas (slug, title_en, title_km, synopsis_en, synopsis_km, genre, tags, poster_url, backdrop_url, total_episodes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    )
+    .run(
+      'custom-uploaded-drama',
+      'My Uploaded Drama',
+      'រឿងបងផុសផ្ទាល់',
+      'Uploaded synopsis',
+      'សាច់រឿងបងផុស',
+      'Romance',
+      '["R2"]',
+      'https://pub-test.r2.dev/posters/p1.webp',
+      'https://pub-test.r2.dev/posters/p1.webp',
+    );
+  const customDramaId = Number(info.lastInsertRowid);
+  sourceDb
+    .prepare(
+      `INSERT INTO episodes (drama_id, episode_number, title_en, title_km, video_url, stream_type, thumbnail_url, duration_sec)
+       VALUES (?, 1, 'Ep 1', 'ភាគ ១', 'https://pub-test.r2.dev/videos/v1.mp4', 'mp4', 'https://pub-test.r2.dev/posters/p1.webp', 45)`,
+    )
+    .run(customDramaId);
+
+  const snapshot = exportCatalogSnapshot(sourceDb);
+  sourceDb.close();
+
+  // Simulate fresh Render container with empty SQLite DB
+  const freshDb = initDatabase(':memory:');
+  const restored = importCatalogSnapshot(freshDb, snapshot);
+  assert.equal(restored.restored, true);
+  assert.equal(restored.dramaCount, snapshot.dramas.length);
+
+  const found = freshDb
+    .prepare('SELECT * FROM dramas WHERE slug = ?')
+    .get('custom-uploaded-drama');
+  assert.ok(found);
+  assert.equal(found.poster_url, 'https://pub-test.r2.dev/posters/p1.webp');
+
+  const ep = freshDb
+    .prepare('SELECT * FROM episodes WHERE drama_id = ?')
+    .get(found.id);
+  assert.equal(ep.video_url, 'https://pub-test.r2.dev/videos/v1.mp4');
+
+  const signed = signR2Request({
+    method: 'GET',
+    accountId: 'acc1',
+    accessKeyId: 'key1',
+    secretAccessKey: 'sec1',
+    bucket: 'kissdrama-media',
+    key: '_system/catalog-snapshot.json',
+    now: new Date('2026-01-01T00:00:00.000Z'),
+  });
+  assert.ok(signed.headers.Authorization.startsWith('AWS4-HMAC-SHA256 '));
+  freshDb.close();
 });

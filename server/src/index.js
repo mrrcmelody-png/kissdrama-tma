@@ -6,12 +6,42 @@ import {
 import { loadConfig } from './config.js';
 import { initDatabase } from './db.js';
 import { seedDatabase } from './seed.js';
+import {
+  restoreCatalogFromR2,
+  syncCatalogToR2,
+} from './storage/catalogSync.js';
 
 const config = loadConfig();
 const db = initDatabase(config.dbPath);
-const seedResult = seedDatabase(db);
-if (seedResult.seeded) {
-  console.log(`[seed] Seeded ${seedResult.dramaCount} dramas into SQLite.`);
+
+const existingCount = db.prepare('SELECT COUNT(*) AS cnt FROM dramas').get().cnt;
+if (existingCount === 0) {
+  let restoredFromR2 = false;
+  if (config.r2?.enabled) {
+    try {
+      const res = await restoreCatalogFromR2(db, config.r2);
+      if (res.restored) {
+        restoredFromR2 = true;
+        console.log(
+          `[r2-sync] Restored ${res.dramaCount} dramas (${res.episodeCount} episodes) from Cloudflare R2.`,
+        );
+      }
+    } catch (err) {
+      console.error('[r2-sync] restore error:', err.message);
+    }
+  }
+
+  if (!restoredFromR2) {
+    const seedResult = seedDatabase(db);
+    if (seedResult.seeded) {
+      console.log(`[seed] Seeded ${seedResult.dramaCount} dramas into SQLite.`);
+      if (config.r2?.enabled) {
+        syncCatalogToR2(db, config.r2).catch((err) =>
+          console.error('[r2-sync] initial backup failed:', err.message),
+        );
+      }
+    }
+  }
 }
 
 const app = createApp(db, config);
