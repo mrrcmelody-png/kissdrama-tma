@@ -1,6 +1,13 @@
 import type Hls from 'hls.js';
 import { Check, Heart, Images, Pause, Play, Plus } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
 import type { FeedItem, Lang } from '../types';
 
@@ -8,6 +15,7 @@ interface VideoSlideProps {
   item: FeedItem;
   lang: Lang;
   isActive: boolean;
+  isNext?: boolean;
   shouldLoad: boolean;
   isAdmin?: boolean;
   playbackRate: number;
@@ -25,10 +33,11 @@ interface VideoSlideProps {
   onProgress: (item: FeedItem, seconds: number) => void;
 }
 
-export function VideoSlide({
+export const VideoSlide = memo(function VideoSlide({
   item,
   lang,
   isActive,
+  isNext = false,
   shouldLoad,
   isAdmin = false,
   playbackRate,
@@ -53,12 +62,14 @@ export function VideoSlide({
   const lastTapRef = useRef<number>(0);
   const lastSavedSecRef = useRef<number>(0);
   const appliedInitialSeekRef = useRef<boolean>(false);
+  const rangeRef = useRef<HTMLInputElement | null>(null);
+  const timeTextRef = useRef<HTMLSpanElement | null>(null);
+  const durationRef = useRef<number>(item.duration_sec || 60);
 
   const [paused, setPaused] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
   const [videoError, setVideoError] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(item.duration_sec || 60);
   const [centerFlash, setCenterFlash] = useState<'play' | 'pause' | null>(null);
   const [hearts, setHearts] = useState<Array<{ id: number; x: number; y: number }>>([]);
@@ -214,7 +225,7 @@ export function VideoSlide({
         });
       }
     } else {
-      // Keep inactive slides muted so iOS/Android WebViews allow background preload="auto"
+      // Keep inactive slides muted and defer seek reset well past the 220ms swipe animation
       video.muted = true;
       video.pause();
       if (bufferingTimerRef.current) {
@@ -226,8 +237,11 @@ export function VideoSlide({
         if (video.currentTime > 0) {
           video.currentTime = 0;
         }
-        setProgress(0);
-      }, 280);
+        if (rangeRef.current) rangeRef.current.value = '0';
+        if (timeTextRef.current) {
+          timeTextRef.current.textContent = `00:00 / ${formatTime(durationRef.current)}`;
+        }
+      }, 520);
     }
 
     return () => {
@@ -394,7 +408,9 @@ export function VideoSlide({
     const nextTime = Number(e.target.value);
     if (videoRef.current && Number.isFinite(nextTime)) {
       videoRef.current.currentTime = nextTime;
-      setProgress(nextTime);
+      if (timeTextRef.current) {
+        timeTextRef.current.textContent = `${formatTime(nextTime)} / ${formatTime(durationRef.current)}`;
+      }
     }
   }
 
@@ -427,18 +443,19 @@ export function VideoSlide({
     >
       {isPhotoPost ? (
         <>
-          {/* Subtle ambient blur backdrop behind photo */}
-          {photos[photoIndex] && (
+          {/* Subtle ambient backdrop behind photo (active only to avoid offscreen GPU blur cost) */}
+          {isActive && photos[photoIndex] && (
             <img
               src={photos[photoIndex]}
               alt=""
-              className="pointer-events-none absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
+              decoding="async"
+              className="pointer-events-none absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-30 blur-xl"
             />
           )}
 
           {/* Top-right 5 / 7 Counter Badge */}
           {photos.length > 1 && (
-            <div className="pointer-events-none absolute top-16 right-3.5 z-30 rounded-full bg-black/50 px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-white backdrop-blur-xs">
+            <div className="pointer-events-none absolute top-16 right-3.5 z-30 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-white">
               {photoIndex + 1} / {photos.length}
             </div>
           )}
@@ -456,6 +473,7 @@ export function VideoSlide({
                 <img
                   src={url}
                   alt={`${dramaTitle} ${idx + 1}`}
+                  decoding="async"
                   className="max-h-full w-full object-contain"
                   draggable={false}
                 />
@@ -470,6 +488,7 @@ export function VideoSlide({
             <img
               src={item.thumbnail_url || item.drama_poster_url}
               alt={dramaTitle}
+              decoding="async"
               className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain"
             />
           )}
@@ -479,12 +498,13 @@ export function VideoSlide({
             ref={videoRef}
             playsInline
             muted={!isActive}
-            preload={shouldLoad ? 'auto' : 'none'}
+            preload={isActive ? 'auto' : isNext ? 'metadata' : 'none'}
             poster={item.thumbnail_url || item.drama_poster_url}
             loop={!autoPlayNext}
             onLoadedMetadata={(e) => {
               const vid = e.currentTarget;
               if (vid.duration && Number.isFinite(vid.duration)) {
+                durationRef.current = vid.duration;
                 setDuration(vid.duration);
               }
               if (
@@ -516,9 +536,13 @@ export function VideoSlide({
             }}
             onTimeUpdate={(e) => {
               const cur = e.currentTarget.currentTime;
-              if (cur > 0) setHasFrame(true);
-              clearBuffering();
-              setProgress(cur);
+              if (!hasFrame && cur > 0) setHasFrame(true);
+              if (rangeRef.current) {
+                rangeRef.current.value = String(cur);
+              }
+              if (timeTextRef.current) {
+                timeTextRef.current.textContent = `${formatTime(cur)} / ${formatTime(durationRef.current)}`;
+              }
               if (isActive && Math.abs(cur - lastSavedSecRef.current) >= 4) {
                 lastSavedSecRef.current = cur;
                 onProgress(item, cur);
@@ -551,7 +575,7 @@ export function VideoSlide({
 
       {(paused || centerFlash) && !videoError && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/45 text-white/95 backdrop-blur-xs">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white/95">
             {centerFlash === 'play' ? (
               <Play className="ml-1 h-9 w-9 fill-white" />
             ) : (
@@ -640,14 +664,14 @@ export function VideoSlide({
         >
           <svg
             viewBox="0 0 36 36"
-            className={`h-9 w-9 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
+            className={`h-9 w-9 transition-colors ${
               item.is_liked ? 'text-[#FE2C55]' : 'text-white/95'
             }`}
             fill="currentColor"
           >
             <path d="M18 32.2c-.5 0-1-.2-1.4-.5C11 26.8 4 21 4 13.5 4 8.7 7.8 5 12.4 5c2.5 0 4.5 1.2 5.6 2.8C19.1 6.2 21.1 5 23.6 5 28.2 5 32 8.7 32 13.5c0 7.5-7 13.3-12.6 18.2-.4.3-.9.5-1.4.5Z" />
           </svg>
-          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
+          <span className="text-[12px] font-bold tracking-tight text-white">
             {formatCount(item.likes_count)}
           </span>
         </button>
@@ -660,7 +684,7 @@ export function VideoSlide({
         >
           <svg
             viewBox="0 0 36 36"
-            className="h-9 w-9 text-white/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
+            className="h-9 w-9 text-white/95"
           >
             <path
               fill="currentColor"
@@ -670,7 +694,7 @@ export function VideoSlide({
             <circle cx="18" cy="16.8" r="1.9" fill="#18181b" />
             <circle cx="23.8" cy="16.8" r="1.9" fill="#18181b" />
           </svg>
-          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
+          <span className="text-[12px] font-bold tracking-tight text-white">
             {formatCount(item.comments_count ?? 0)}
           </span>
         </button>
@@ -683,14 +707,14 @@ export function VideoSlide({
         >
           <svg
             viewBox="0 0 36 36"
-            className={`h-9 w-9 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] transition-colors ${
+            className={`h-9 w-9 transition-colors ${
               item.is_favorite_drama ? 'text-[#FACE15]' : 'text-white/95'
             }`}
             fill="currentColor"
           >
             <path d="M9.5 5.5A2.5 2.5 0 0 1 12 3h12a2.5 2.5 0 0 1 2.5 2.5v25.6c0 1.1-1.2 1.7-2.1 1.1L18 27.6l-6.4 4.6c-.9.6-2.1 0-2.1-1.1V5.5Z" />
           </svg>
-          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
+          <span className="text-[12px] font-bold tracking-tight text-white">
             {item.is_favorite_drama ? strings.saved : strings.save}
           </span>
         </button>
@@ -703,12 +727,12 @@ export function VideoSlide({
         >
           <svg
             viewBox="0 0 36 36"
-            className="h-9 w-9 text-white/95 drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)]"
+            className="h-9 w-9 text-white/95"
             fill="currentColor"
           >
             <path d="M21.2 6.8c-.7-.6-1.7-.1-1.7.8v5.1C11.4 13.4 6.2 18.8 5 27.4c-.1.9 1 1.4 1.6.7 3.2-3.8 7.5-5.5 12.9-5.6v5c0 .9 1 1.4 1.7.8l10.6-9.6c.5-.4.5-1.2 0-1.6L21.2 6.8Z" />
           </svg>
-          <span className="text-[12px] font-bold tracking-tight text-white drop-shadow">
+          <span className="text-[12px] font-bold tracking-tight text-white">
             {formatCount(getDisplayEpisodeViews(item, isAdmin))}
           </span>
         </button>
@@ -737,7 +761,7 @@ export function VideoSlide({
       >
         {isPhotoPost && photos.length > 1 && (
           <div className="mb-2 flex justify-center">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1 backdrop-blur-[2px]">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1">
               {photos.map((_, idx) => (
                 <button
                   key={idx}
@@ -761,19 +785,19 @@ export function VideoSlide({
             <button
               type="button"
               onClick={() => onOpenDramaDetail(item.drama_id)}
-              className="line-clamp-1 text-left text-[15px] font-extrabold text-white drop-shadow"
+              className="line-clamp-1 text-left text-[15px] font-extrabold text-white"
             >
               {dramaTitle}
             </button>
             {isPhotoPost && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
                 <Images className="h-3 w-3" />
                 Photo
               </span>
             )}
           </div>
 
-          <p className="line-clamp-2 text-[13px] leading-snug text-white/90 drop-shadow">
+          <p className="line-clamp-2 text-[13px] leading-snug text-white/90">
             <span className="font-semibold text-white">
               {strings.epShort} {item.episode_number} | {epTitle}
             </span>{' '}
@@ -785,7 +809,7 @@ export function VideoSlide({
             <button
               type="button"
               onClick={() => onOpenEpisodes(item.drama_id, item.episode_number)}
-              className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs"
+              className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white"
             >
               {strings.allEpisodes} ({item.drama_total_episodes})
             </button>
@@ -800,8 +824,11 @@ export function VideoSlide({
                   {playbackRate}x
                 </button>
 
-                <span className="text-[10px] tabular-nums text-white/65">
-                  {formatTime(progress)} / {formatTime(duration)}
+                <span
+                  ref={timeTextRef}
+                  className="text-[10px] tabular-nums text-white/65"
+                >
+                  00:00 / {formatTime(duration)}
                 </span>
               </>
             )}
@@ -810,11 +837,12 @@ export function VideoSlide({
 
         {!isPhotoPost && (
           <input
+            ref={rangeRef}
             type="range"
             min={0}
             max={duration || 60}
             step={0.2}
-            value={Math.min(progress, duration || 60)}
+            defaultValue={0}
             onChange={handleScrub}
             aria-label="Seek video"
             className="mt-2 h-[3px] w-full cursor-pointer appearance-none rounded-full bg-white/25 accent-white"
@@ -823,4 +851,4 @@ export function VideoSlide({
       </div>
     </div>
   );
-}
+});

@@ -345,79 +345,105 @@ export function App() {
     }
   }, [tab, refreshMyList]);
 
-  async function handleToggleLike(item: FeedItem, forceLike = false) {
-    if (forceLike && item.is_liked) return;
-    triggerHaptic('light');
+  const handleToggleLike = useCallback(
+    async (item: FeedItem, forceLike = false) => {
+      if (forceLike && item.is_liked) return;
+      triggerHaptic('light');
 
-    const nextLiked = !item.is_liked;
-    const delta = nextLiked ? 1 : -1;
-    setFeed((prev) =>
-      prev.map((f) =>
-        f.id === item.id
-          ? {
-              ...f,
-              is_liked: nextLiked,
-              likes_count: Math.max(0, f.likes_count + delta),
+      const nextLiked = !item.is_liked;
+      const delta = nextLiked ? 1 : -1;
+      setFeed((prev) =>
+        prev.map((f) =>
+          f.id === item.id
+            ? {
+                ...f,
+                is_liked: nextLiked,
+                likes_count: Math.max(0, f.likes_count + delta),
+              }
+            : f,
+        ),
+      );
+
+      try {
+        const res = await toggleEpisodeLike(item.id);
+        setFeed((prev) =>
+          prev.map((f) =>
+            f.id === item.id
+              ? { ...f, is_liked: res.is_liked, likes_count: res.likes_count }
+              : f,
+          ),
+        );
+      } catch {
+        setFeed((prev) =>
+          prev.map((f) =>
+            f.id === item.id
+              ? { ...f, is_liked: item.is_liked, likes_count: item.likes_count }
+              : f,
+          ),
+        );
+      }
+    },
+    [],
+  );
+
+  const handleToggleFavorite = useCallback(
+    async (dramaId: number) => {
+      triggerHaptic('medium');
+      try {
+        const res = await toggleDramaFavorite(dramaId);
+        setFeed((prev) =>
+          prev.map((f) =>
+            f.drama_id === dramaId
+              ? { ...f, is_favorite_drama: res.is_favorite }
+              : f,
+          ),
+        );
+        setAllDramas((prev) =>
+          prev.map((d) =>
+            d.id === dramaId ? { ...d, is_favorite: res.is_favorite } : d,
+          ),
+        );
+        if (tab === 'mylist') {
+          refreshMyList();
+        }
+        // Ask for Telegram notification permission when user taps + Follow
+        if (res.is_favorite && user && !user.can_notify) {
+          requestTelegramWriteAccess().then((allowed) => {
+            if (allowed) {
+              saveNotifyPermission(true)
+                .then(() =>
+                  setUser((prev) => (prev ? { ...prev, can_notify: true } : prev)),
+                )
+                .catch(() => {});
             }
-          : f,
-      ),
-    );
-
-    try {
-      const res = await toggleEpisodeLike(item.id);
-      setFeed((prev) =>
-        prev.map((f) =>
-          f.id === item.id
-            ? { ...f, is_liked: res.is_liked, likes_count: res.likes_count }
-            : f,
-        ),
-      );
-    } catch {
-      setFeed((prev) =>
-        prev.map((f) =>
-          f.id === item.id
-            ? { ...f, is_liked: item.is_liked, likes_count: item.likes_count }
-            : f,
-        ),
-      );
-    }
-  }
-
-  async function handleToggleFavorite(dramaId: number) {
-    triggerHaptic('medium');
-    try {
-      const res = await toggleDramaFavorite(dramaId);
-      setFeed((prev) =>
-        prev.map((f) =>
-          f.drama_id === dramaId
-            ? { ...f, is_favorite_drama: res.is_favorite }
-            : f,
-        ),
-      );
-      setAllDramas((prev) =>
-        prev.map((d) =>
-          d.id === dramaId ? { ...d, is_favorite: res.is_favorite } : d,
-        ),
-      );
-      if (tab === 'mylist') {
-        refreshMyList();
+          });
+        }
+      } catch {
+        // Ignore unauthenticated error
       }
-      // Ask for Telegram notification permission when user taps + Follow
-      if (res.is_favorite && user && !user.can_notify) {
-        requestTelegramWriteAccess().then((allowed) => {
-          if (allowed) {
-            saveNotifyPermission(true)
-              .then(() =>
-                setUser((prev) => (prev ? { ...prev, can_notify: true } : prev)),
-              )
-              .catch(() => {});
-          }
-        });
-      }
-    } catch {
-      // Ignore unauthenticated error
-    }
-  }
+    },
+    [tab, user, refreshMyList],
+  );
+
+  const handleOpenDramaDetail = useCallback((id: number) => {
+    setDetailDramaId(id);
+  }, []);
+
+  const handleOpenCreatorProfile = useCallback(() => {
+    triggerHaptic('light');
+    setCreatorProfileOpen(true);
+  }, []);
+
+  const handleShareItem = useCallback(
+    (item: FeedItem) => {
+      setShareTarget({
+        title: lang === 'km' ? item.drama_title_km : item.drama_title_en,
+        dramaId: item.drama_id,
+        episodeNumber: item.episode_number,
+      });
+    },
+    [lang],
+  );
 
   async function handleEnableFollowAlerts() {
     triggerHaptic('medium');
@@ -525,11 +551,8 @@ export function App() {
               }}
               onToggleLike={handleToggleLike}
               onToggleFavorite={handleToggleFavorite}
-              onOpenDramaDetail={(id) => setDetailDramaId(id)}
-              onOpenCreatorProfile={() => {
-                triggerHaptic('light');
-                setCreatorProfileOpen(true);
-              }}
+              onOpenDramaDetail={handleOpenDramaDetail}
+              onOpenCreatorProfile={handleOpenCreatorProfile}
               onJumpToDramaEpisode={(dramaId, epNum) =>
                 jumpToDramaEpisode(dramaId, epNum, 0)
               }
@@ -540,13 +563,7 @@ export function App() {
                   ),
                 )
               }
-              onShareItem={(item) =>
-                setShareTarget({
-                  title: lang === 'km' ? item.drama_title_km : item.drama_title_en,
-                  dramaId: item.drama_id,
-                  episodeNumber: item.episode_number,
-                })
-              }
+              onShareItem={handleShareItem}
               onOpenSearch={(q) => {
                 if (typeof q === 'string') setSearchQuery(q);
                 setSearchOpen(true);

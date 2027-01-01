@@ -140,7 +140,7 @@ export function VerticalPlayer({
         window.innerHeight;
       heightRef.current = h;
       el.style.transition = animate
-        ? 'transform 280ms cubic-bezier(0.16, 1, 0.3, 1)'
+        ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
         : 'none';
       const y = Math.round(-targetIndex * h + offsetPx);
       el.style.transform = `translate3d(0, ${y}px, 0)`;
@@ -176,37 +176,43 @@ export function VerticalPlayer({
     applyPixelTransform(safeIndex, 0, shouldAnimate);
   }, [safeIndex, applyPixelTransform]);
 
-  // Pre-warm upcoming thumbnails, posters, and the next MP4 header chunk
+  // Pre-warm upcoming thumbnails, posters, and the next MP4 header chunk after transition settles
   useEffect(() => {
     const controller = new AbortController();
-    for (const offset of [1, 2]) {
-      const next = visibleFeed[safeIndex + offset];
-      if (!next) continue;
-      for (const src of [next.thumbnail_url, next.drama_poster_url]) {
-        if (src) {
-          const img = new Image();
-          img.src = src;
+    const timer = window.setTimeout(() => {
+      for (const offset of [1, 2]) {
+        const next = visibleFeed[safeIndex + offset];
+        if (!next) continue;
+        for (const src of [next.thumbnail_url, next.drama_poster_url]) {
+          if (src) {
+            const img = new Image();
+            img.decoding = 'async';
+            img.src = src;
+          }
         }
       }
-    }
 
-    const nextVideo = visibleFeed[safeIndex + 1];
-    if (
-      nextVideo &&
-      nextVideo.stream_type !== 'hls' &&
-      nextVideo.video_url.startsWith('https://') &&
-      !nextVideo.video_url.toLowerCase().includes('.m3u8') &&
-      !prewarmedUrlsRef.current.has(nextVideo.video_url)
-    ) {
-      prewarmedUrlsRef.current.add(nextVideo.video_url);
-      fetch(nextVideo.video_url, {
-        headers: { Range: 'bytes=0-393215' },
-        mode: 'cors',
-        signal: controller.signal,
-      }).catch(() => {});
-    }
+      const nextVideo = visibleFeed[safeIndex + 1];
+      if (
+        nextVideo &&
+        nextVideo.stream_type !== 'hls' &&
+        nextVideo.video_url.startsWith('https://') &&
+        !nextVideo.video_url.toLowerCase().includes('.m3u8') &&
+        !prewarmedUrlsRef.current.has(nextVideo.video_url)
+      ) {
+        prewarmedUrlsRef.current.add(nextVideo.video_url);
+        fetch(nextVideo.video_url, {
+          headers: { Range: 'bytes=0-262143' },
+          mode: 'cors',
+          signal: controller.signal,
+        }).catch(() => {});
+      }
+    }, 240);
 
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [safeIndex, visibleFeed]);
 
   function cancelPendingDragFrame() {
@@ -224,12 +230,19 @@ export function VerticalPlayer({
     if (containerRef.current?.clientHeight) {
       heightRef.current = containerRef.current.clientHeight;
     }
+    const el = trackRef.current;
+    if (el) {
+      // Freeze any in-flight swipe transition cleanly on touchstart so continuous swiping never jumps
+      el.style.transition = 'none';
+      const y = Math.round(-safeIndex * (heightRef.current || window.innerHeight));
+      el.style.transform = `translate3d(0, ${y}px, 0)`;
+    }
     swipeTargetIndexRef.current = null;
     pendingOffsetRef.current = 0;
     gestureAxisRef.current = null;
     touchStartXRef.current = e.touches[0].clientX;
     touchStartYRef.current = e.touches[0].clientY;
-    touchStartTimeRef.current = Date.now();
+    touchStartTimeRef.current = performance.now();
   }
 
   function handleTouchMove(e: React.TouchEvent) {
@@ -269,13 +282,14 @@ export function VerticalPlayer({
       return;
     }
     const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
-    const elapsed = Date.now() - touchStartTimeRef.current;
+    const elapsed = Math.max(16, performance.now() - touchStartTimeRef.current);
     touchStartYRef.current = null;
 
     const h = heightRef.current || 640;
-    const threshold = Math.min(72, h * 0.16);
+    const threshold = Math.min(60, h * 0.13);
+    const velocity = Math.abs(deltaY) / elapsed;
     const isSwipe =
-      Math.abs(deltaY) >= threshold || (Math.abs(deltaY) >= 20 && elapsed < 250);
+      Math.abs(deltaY) >= threshold || (Math.abs(deltaY) >= 16 && velocity > 0.3);
     if (!isSwipe) {
       applyPixelTransform(safeIndex, 0, true);
       return;
@@ -311,7 +325,7 @@ export function VerticalPlayer({
     else goPrev();
   }
 
-  async function handleOpenEpisodes(dramaId: number) {
+  const handleOpenEpisodes = useCallback(async (dramaId: number) => {
     setDrawerOpen(true);
     setDrawerLoading(true);
     try {
@@ -323,12 +337,27 @@ export function VerticalPlayer({
     } finally {
       setDrawerLoading(false);
     }
-  }
+  }, []);
 
-  function handleShare(item: FeedItem) {
-    triggerHaptic('light');
-    onShareItem(item);
-  }
+  const handleCycleSpeed = useCallback(() => {
+    setSpeedIdx((prev) => (prev + 1) % PLAYBACK_SPEEDS.length);
+  }, []);
+
+  const handleOpenComments = useCallback((ep: FeedItem) => {
+    setCommentsEpisodeId(ep.id);
+  }, []);
+
+  const handleProgress = useCallback((ep: FeedItem, sec: number) => {
+    saveWatchHistory(ep.drama_id, ep.id, sec).catch(() => {});
+  }, []);
+
+  const handleShare = useCallback(
+    (item: FeedItem) => {
+      triggerHaptic('light');
+      onShareItem(item);
+    },
+    [onShareItem],
+  );
 
   if (loading && feed.length === 0) {
     return (
@@ -433,13 +462,14 @@ export function VerticalPlayer({
         >
           {visibleFeed.map((item, idx) => {
             const isActive = idx === safeIndex;
-            const shouldLoad = Math.abs(idx - safeIndex) <= 1;
+            const isNext = idx === safeIndex + 1;
+            const shouldLoad = isActive || isNext || idx === safeIndex - 1;
             if (!shouldLoad) {
               return (
                 <div
                   key={item.id}
                   className="h-full w-full shrink-0 bg-black"
-                  style={{ contain: 'layout paint' }}
+                  style={{ contain: 'strict' }}
                 />
               );
             }
@@ -447,31 +477,28 @@ export function VerticalPlayer({
               <div
                 key={item.id}
                 className="h-full w-full shrink-0"
-                style={{ contain: 'layout paint' }}
+                style={{ contain: 'strict' }}
               >
                 <VideoSlide
                   item={item}
                   lang={lang}
                   isActive={isActive}
+                  isNext={isNext}
                   shouldLoad={shouldLoad}
                   isAdmin={isAdmin}
                   playbackRate={PLAYBACK_SPEEDS[speedIdx]}
                   autoPlayNext={autoPlayNext}
                   initialTimeSec={isActive ? resumeTimeSec : 0}
-                  onCycleSpeed={() =>
-                    setSpeedIdx((prev) => (prev + 1) % PLAYBACK_SPEEDS.length)
-                  }
+                  onCycleSpeed={handleCycleSpeed}
                   onLike={onToggleLike}
                   onToggleFavorite={onToggleFavorite}
-                  onOpenEpisodes={(dramaId) => handleOpenEpisodes(dramaId)}
-                  onOpenComments={(ep) => setCommentsEpisodeId(ep.id)}
+                  onOpenEpisodes={handleOpenEpisodes}
+                  onOpenComments={handleOpenComments}
                   onOpenDramaDetail={onOpenDramaDetail}
                   onOpenCreatorProfile={onOpenCreatorProfile}
                   onShare={handleShare}
                   onEnded={goNext}
-                  onProgress={(ep, sec) => {
-                    saveWatchHistory(ep.drama_id, ep.id, sec).catch(() => {});
-                  }}
+                  onProgress={handleProgress}
                 />
               </div>
             );
