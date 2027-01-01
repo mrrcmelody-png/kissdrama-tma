@@ -38,7 +38,12 @@ if (existingCount === 0) {
     }
   }
 
-  if (!restoredFromR2) {
+  const alreadyInitialized =
+    db
+      .prepare('SELECT value FROM app_settings WHERE key = ?')
+      .get('catalog_initialized')?.value === '1';
+
+  if (!restoredFromR2 && !alreadyInitialized) {
     const seedResult = seedDatabase(db);
     if (seedResult.seeded) {
       console.log(`[seed] Seeded ${seedResult.dramaCount} dramas into SQLite.`);

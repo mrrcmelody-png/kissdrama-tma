@@ -274,10 +274,14 @@ export function App() {
           : prioritizeUnwatchedItems(res.feed, bootWatchedRef.current);
 
         setFeed((prev) => {
-          // If the user already swiped mid-session, keep current video order and refresh flags
+          if (ordered.length === 0) return [];
+          // If the user already swiped mid-session, keep current video order while pruning deleted items
           if (!linkDramaId && activeIndexRef.current > 0 && prev.length > 0) {
             const freshById = new Map(ordered.map((item) => [item.id, item]));
-            return prev.map((item) => freshById.get(item.id) || item);
+            const synced = prev
+              .filter((item) => freshById.has(item.id))
+              .map((item) => freshById.get(item.id)!);
+            return synced.length > 0 ? synced : ordered;
           }
           return ordered;
         });
@@ -303,8 +307,12 @@ export function App() {
       .catch(() => {});
     getShotsFeed()
       .then((res) => {
-        setFeed(res.feed);
-        writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+        const ordered = prioritizeUnwatchedItems(res.feed, bootWatchedRef.current);
+        setFeed(ordered);
+        writeCachedJson(FEED_CACHE_KEY, ordered.slice(0, 24));
+        if (activeIndexRef.current >= ordered.length) {
+          setActiveIndex(Math.max(0, ordered.length - 1));
+        }
       })
       .catch(() => {});
     getAppInfo()

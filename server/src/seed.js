@@ -506,6 +506,9 @@ export function seedDatabase(db, { force = false } = {}) {
         );
       }
     }
+    db.prepare(
+      "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_initialized', '1')",
+    ).run();
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

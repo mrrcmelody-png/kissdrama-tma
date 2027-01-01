@@ -2,6 +2,7 @@ import { Cloud, Film, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   adminAddEpisode,
+  adminClearCatalog,
   adminCreateDrama,
   adminDeleteDrama,
   adminDeleteEpisode,
@@ -107,6 +108,7 @@ export function AdminModal({
   const [epDuration, setEpDuration] = useState(60);
 
   const [busy, setBusy] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -483,9 +485,34 @@ export function AdminModal({
     setBusy(true);
     try {
       await adminDeleteDrama(id, adminKey || undefined);
+      if (selectedDrama?.id === id) {
+        setSelectedDrama(null);
+        setEpisodes([]);
+      }
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleClearAllCatalog() {
+    if (!confirmClearAll) {
+      setConfirmClearAll(true);
+      return;
+    }
+    setBusy(true);
+    setConfirmClearAll(false);
+    setMessage(null);
+    try {
+      await adminClearCatalog(adminKey || undefined);
+      setSelectedDrama(null);
+      setEpisodes([]);
+      setMessage('✅ បានលុបវីដេអូ និងរឿងទាំងអស់ស្អាតរួចរាល់!');
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Clear failed');
     } finally {
       setBusy(false);
     }
@@ -957,6 +984,33 @@ export function AdminModal({
 
             {view === 'list' && (
               <div className="space-y-2.5">
+                {dramas.length > 0 && (
+                  <div className="flex items-center justify-end pb-1">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleClearAllCatalog}
+                      onBlur={() => setConfirmClearAll(false)}
+                      className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold transition-colors ${
+                        confirmClearAll
+                          ? 'bg-[#E52E2E] text-white'
+                          : 'bg-[#E52E2E]/15 text-[#FE2C55] ring-1 ring-[#FE2C55]/35'
+                      }`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>
+                        {confirmClearAll
+                          ? 'ចុចម្ដងទៀតដើម្បីលុបទាំងអស់!'
+                          : 'លុបវីដេអូទាំងអស់ (Clear All)'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+                {dramas.length === 0 && (
+                  <div className="rounded-2xl bg-white/5 p-6 text-center text-xs text-white/60">
+                    មិនមានរឿង ឬវីដេអូនៅសល់ទេ។ ចុច «🎬 ផុសថ្មី» ដើម្បីផុសវីដេអូថ្មី!
+                  </div>
+                )}
                 {dramas.map((d) => (
                   <div
                     key={d.id}

@@ -23,7 +23,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${authToken}`);
   }
 
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { cache: 'no-store', ...init, headers });
   if (!res.ok) {
     const payload = await res.json().catch(() => ({}));
     throw new Error(payload.error || `HTTP ${res.status}`);
@@ -345,6 +345,13 @@ export function adminCreateDrama(
 
 export function adminDeleteDrama(dramaId: number, adminKey?: string) {
   return apiFetch<{ ok: boolean }>(`/api/admin/dramas/${dramaId}`, {
+    method: 'DELETE',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+  });
+}
+
+export function adminClearCatalog(adminKey?: string) {
+  return apiFetch<{ ok: boolean }>('/api/admin/catalog', {
     method: 'DELETE',
     headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
   });

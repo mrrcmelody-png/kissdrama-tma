@@ -98,6 +98,7 @@ export function exportCatalogSnapshot(db, { includeUsers = true } = {}) {
 
   return {
     version: 3,
+    catalogInitialized: true,
     updatedAt: new Date().toISOString(),
     dramas,
     episodes,
@@ -116,7 +117,16 @@ export function exportCatalogSnapshot(db, { includeUsers = true } = {}) {
  * Restore dramas, episodes, comments, and user state into SQLite inside one transaction.
  */
 export function importCatalogSnapshot(db, snapshot) {
-  if (!snapshot || !Array.isArray(snapshot.dramas) || snapshot.dramas.length === 0) {
+  const isValidSnapshot =
+    snapshot &&
+    Array.isArray(snapshot.dramas) &&
+    (snapshot.dramas.length > 0 ||
+      Boolean(snapshot.catalogInitialized) ||
+      Number(snapshot.version) >= 2 ||
+      (Array.isArray(snapshot.users) && snapshot.users.length > 0) ||
+      (Array.isArray(snapshot.appSettings) && snapshot.appSettings.length > 0));
+
+  if (!isValidSnapshot) {
     return {
       restored: false,
       dramaCount: 0,
@@ -330,6 +340,9 @@ export function importCatalogSnapshot(db, snapshot) {
         insertSetting.run(s.key, s.value);
       }
     }
+    db.prepare(
+      "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_initialized', '1')",
+    ).run();
 
     db.exec('COMMIT');
   } catch (err) {

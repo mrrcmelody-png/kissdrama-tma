@@ -279,11 +279,46 @@ export function createAdminRouter(db, config, store = null) {
     ]);
 
     db.prepare('DELETE FROM dramas WHERE id = ?').run(dramaId);
+    db.prepare(
+      "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_initialized', '1')",
+    ).run();
     store?.invalidateCatalog();
+    store?.markStateDirty();
     triggerR2Sync();
     // Only delete R2 media files when admin explicitly deletes the drama
     cleanupR2Urls([drama.poster_url, ...epUrls]);
     return res.json({ ok: true, deleted_id: dramaId });
+  });
+
+  router.delete('/catalog', requireAdmin, async (_req, res) => {
+    const dramaRows = db.prepare('SELECT poster_url FROM dramas').all();
+    const epRows = db.prepare('SELECT video_url, photo_urls FROM episodes').all();
+    const urls = [
+      ...dramaRows.map((d) => d.poster_url),
+      ...epRows.flatMap((e) => [e.video_url, ...parsePhotoUrls(e.photo_urls)]),
+    ];
+
+    db.exec('BEGIN');
+    try {
+      db.exec('DELETE FROM episodes; DELETE FROM dramas;');
+      db.prepare(
+        "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_initialized', '1')",
+      ).run();
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    store?.invalidateCatalog();
+    store?.markStateDirty();
+    if (config.r2?.enabled && !config.r2?.skipNetworkSync) {
+      await syncCatalogToR2(db, config.r2, config.authSecret).catch((err) => {
+        console.error('[r2-sync] clear catalog backup error:', err.message);
+      });
+    }
+    cleanupR2Urls(urls);
+    return res.json({ ok: true });
   });
 
   router.post('/dramas/:id/episodes', requireAdmin, (req, res) => {
@@ -517,6 +552,9 @@ export function createAdminRouter(db, config, store = null) {
       db.prepare(
         'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
       ).run(ep.drama_id, ep.drama_id);
+      db.prepare(
+        "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('catalog_initialized', '1')",
+      ).run();
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
@@ -524,6 +562,7 @@ export function createAdminRouter(db, config, store = null) {
     }
 
     store?.invalidateCatalog();
+    store?.markStateDirty();
     triggerR2Sync();
     // Only delete R2 media files when admin explicitly deletes the episode
     cleanupR2Urls([ep.video_url, ...epPhotoUrls]);

@@ -734,5 +734,23 @@ test('exportCatalogSnapshot and importCatalogSnapshot preserve uploaded dramas a
     now: new Date('2026-01-01T00:00:00.000Z'),
   });
   assert.ok(signed.headers.Authorization.startsWith('AWS4-HMAC-SHA256 '));
+  const restoredSetting = freshDb
+    .prepare("SELECT value FROM app_settings WHERE key = 'catalog_initialized'")
+    .get();
+  assert.equal(restoredSetting?.value, '1');
+
+  // Empty catalog snapshot after admin cleared all dramas still restores cleanly (no re-seed)
+  freshDb.exec('DELETE FROM episodes; DELETE FROM dramas;');
+  const emptySnapshot = exportCatalogSnapshot(freshDb, { includeUsers: true });
+  assert.equal(emptySnapshot.dramas.length, 0);
+  const freshEmptyDb = initDatabase(':memory:');
+  const emptyRestored = importCatalogSnapshot(freshEmptyDb, emptySnapshot);
+  assert.equal(emptyRestored.restored, true);
+  assert.equal(emptyRestored.dramaCount, 0);
+  assert.equal(
+    freshEmptyDb.prepare("SELECT value FROM app_settings WHERE key = 'catalog_initialized'").get()?.value,
+    '1',
+  );
+  freshEmptyDb.close();
   freshDb.close();
 });
