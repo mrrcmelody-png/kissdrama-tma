@@ -10,6 +10,7 @@ import { ShareSheet } from './components/ShareSheet';
 import { VerticalPlayer } from './components/VerticalPlayer';
 import {
   authenticateTelegram,
+  getAdminStatus,
   getAppInfo,
   getDramas,
   getFavorites,
@@ -68,6 +69,7 @@ export function App() {
 
   const [detailDramaId, setDetailDramaId] = useState<number | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [miniAppLinkBase, setMiniAppLinkBase] = useState<string | null>(null);
   const [shareTarget, setShareTarget] = useState<{
     title: string;
@@ -87,6 +89,7 @@ export function App() {
       .then((res) => {
         setUser(res.user);
         setAuthMode(res.mode);
+        if (res.user.is_admin) setIsAdmin(true);
         if (res.miniAppLinkBase) setMiniAppLinkBase(res.miniAppLinkBase);
       })
       .catch((err) => {
@@ -99,6 +102,18 @@ export function App() {
       })
       .finally(() => setAuthReady(true));
   }, []);
+
+  const refreshAdminAccess = useCallback(() => {
+    if (!authReady) return;
+    const savedKey = localStorage.getItem('kissdrama_admin_key') || undefined;
+    getAdminStatus(savedKey)
+      .then((res) => setIsAdmin(Boolean(res.canManage)))
+      .catch(() => {});
+  }, [authReady]);
+
+  useEffect(() => {
+    refreshAdminAccess();
+  }, [refreshAdminAccess]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -394,6 +409,7 @@ export function App() {
           <ProfileView
             user={user}
             authMode={authMode}
+            isAdmin={isAdmin}
             lang={lang}
             autoPlayNext={autoPlayNext}
             feed={feed}
@@ -448,15 +464,19 @@ export function App() {
           onClick={() => switchTab('discover')}
         />
 
-        {/* Center TikTok (+) Post / Admin Button */}
+        {/* Center TikTok (+) Post / Admin Button (Search for regular viewers, Admin Studio for Admin) */}
         <div className="flex items-center justify-center py-1.5">
           <button
             type="button"
             onClick={() => {
               triggerHaptic('medium');
-              setAdminOpen(true);
+              if (isAdmin) {
+                setAdminOpen(true);
+              } else {
+                setSearchOpen(true);
+              }
             }}
-            aria-label={strings.adminStudio}
+            aria-label={isAdmin ? strings.adminStudio : strings.searchPlaceholder}
             className={`relative flex h-7 w-11 items-center justify-center rounded-lg shadow-[_-3px_0_0_#25F4EE,3px_0_0_#FE2C55] transition-transform active:scale-90 ${
               tab === 'profile' ? 'bg-black text-white' : 'bg-white text-black'
             }`}
@@ -524,7 +544,10 @@ export function App() {
         open={adminOpen}
         lang={lang}
         dramas={allDramas}
-        onClose={() => setAdminOpen(false)}
+        onClose={() => {
+          setAdminOpen(false);
+          refreshAdminAccess();
+        }}
         onChanged={refreshCatalog}
       />
     </div>

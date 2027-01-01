@@ -17,6 +17,20 @@ export function resolveMiniAppLinkBase(config) {
   return `https://t.me/${username}`;
 }
 
+function isUserAdmin(user, config) {
+  if (!user) return false;
+  if (
+    Array.isArray(config.adminTelegramIds) &&
+    config.adminTelegramIds.includes(String(user.telegram_id))
+  ) {
+    return true;
+  }
+  if (config.allowDevAuth && !config.isProd && !config.adminKey && user.is_dev) {
+    return true;
+  }
+  return false;
+}
+
 export function createAuthRouter(db, config, store = null) {
   const router = express.Router();
 
@@ -55,7 +69,7 @@ export function createAuthRouter(db, config, store = null) {
       );
       return res.json({
         token,
-        user,
+        user: { ...user, is_admin: isUserAdmin(user, config) },
         mode: 'telegram',
         miniAppLinkBase: resolveMiniAppLinkBase(config),
       });
@@ -78,7 +92,7 @@ export function createAuthRouter(db, config, store = null) {
       );
       return res.json({
         token,
-        user,
+        user: { ...user, is_admin: isUserAdmin(user, config) },
         mode: 'dev',
         miniAppLinkBase: resolveMiniAppLinkBase(config),
       });
@@ -98,7 +112,9 @@ export function createAuthRouter(db, config, store = null) {
     if (!req.user) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
-    return res.json({ user: req.user });
+    return res.json({
+      user: { ...req.user, is_admin: isUserAdmin(req.user, config) },
+    });
   });
 
   /**

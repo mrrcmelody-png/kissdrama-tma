@@ -29,6 +29,7 @@ type ProfileTab = 'videos' | 'history' | 'saved' | 'liked';
 interface ProfileViewProps {
   user: User | null;
   authMode: 'telegram' | 'dev';
+  isAdmin: boolean;
   lang: Lang;
   autoPlayNext: boolean;
   feed: FeedItem[];
@@ -49,6 +50,7 @@ const STORAGE_NOTE_KEY = 'kissdrama_profile_note';
 export function ProfileView({
   user,
   authMode,
+  isAdmin,
   lang,
   autoPlayNext,
   feed,
@@ -69,6 +71,7 @@ export function ProfileView({
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [idTapCount, setIdTapCount] = useState(0);
 
   const [bio, setBio] = useState<string>(() => {
     return localStorage.getItem(STORAGE_BIO_KEY) || strings.defaultBio;
@@ -288,9 +291,13 @@ export function ProfileView({
                 type="button"
                 onClick={() => {
                   triggerHaptic('medium');
-                  onOpenAdmin();
+                  if (isAdmin) {
+                    onOpenAdmin();
+                  } else {
+                    openEditModal();
+                  }
                 }}
-                aria-label={strings.studioLabel}
+                aria-label={isAdmin ? strings.studioLabel : strings.editProfileTitle}
                 className="absolute right-0 bottom-0 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[#20D5EC] text-white ring-[2.5px] ring-white active:scale-90"
               >
                 <Plus className="h-4 w-4 stroke-[3]" />
@@ -310,17 +317,19 @@ export function ProfileView({
           </button>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onOpenAdmin();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#F1F1F2] px-3.5 py-2 text-[13px] font-semibold text-black active:bg-neutral-200"
-            >
-              <Sparkles className="h-4 w-4 fill-[#FE2C55] text-[#FE2C55]" />
-              <span>{strings.studioLabel}</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenAdmin();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#F1F1F2] px-3.5 py-2 text-[13px] font-semibold text-black active:bg-neutral-200"
+              >
+                <Sparkles className="h-4 w-4 fill-[#FE2C55] text-[#FE2C55]" />
+                <span>{strings.studioLabel}</span>
+              </button>
+            )}
 
             {!user?.can_notify && (
               <button
@@ -582,9 +591,22 @@ export function ProfileView({
                   )}
                 </div>
                 {user && (
-                  <span className="font-mono text-xs font-semibold text-neutral-500">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = idTapCount + 1;
+                      if (next >= 5) {
+                        setIdTapCount(0);
+                        setSettingsOpen(false);
+                        onOpenAdmin();
+                      } else {
+                        setIdTapCount(next);
+                      }
+                    }}
+                    className="font-mono text-xs font-semibold text-neutral-500"
+                  >
                     ID: {user.telegram_id}
-                  </span>
+                  </button>
                 )}
               </div>
             </div>
@@ -652,25 +674,27 @@ export function ProfileView({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setSettingsOpen(false);
-                  onOpenAdmin();
-                }}
-                className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left active:bg-neutral-50"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Clapperboard className="h-4 w-4 text-black" />
-                  <div>
-                    <p className="text-sm font-semibold">{strings.adminStudio}</p>
-                    <p className="text-[11px] text-neutral-500">
-                      {strings.adminSubtitle}
-                    </p>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    onOpenAdmin();
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left active:bg-neutral-50"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Clapperboard className="h-4 w-4 text-black" />
+                    <div>
+                      <p className="text-sm font-semibold">{strings.adminStudio}</p>
+                      <p className="text-[11px] text-neutral-500">
+                        {strings.adminSubtitle}
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <ChevronRight className="h-4 w-4 text-neutral-400" />
-              </button>
+                  <ChevronRight className="h-4 w-4 text-neutral-400" />
+                </button>
+              )}
             </div>
           </div>
         </div>

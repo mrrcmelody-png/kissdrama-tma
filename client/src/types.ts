@@ -11,6 +11,7 @@ export interface User {
   language_code: string;
   is_dev: number | boolean;
   can_notify?: number | boolean;
+  is_admin?: boolean;
 }
 
 export interface Drama {
