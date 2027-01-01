@@ -71,6 +71,7 @@ if (config.botMode === 'webhook') {
     webAppUrl: config.webAppUrl,
     db,
     store: app.locals.store,
+    config,
   });
 }
 

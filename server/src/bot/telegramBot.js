@@ -1,4 +1,10 @@
+import crypto from 'node:crypto';
 import { upsertUser } from '../db.js';
+import { syncCatalogToR2 } from '../storage/catalogSync.js';
+import { putR2BinaryObject } from '../storage/r2.js';
+
+const BOT_MAX_FILE_BYTES = 20 * 1024 * 1024;
+const mediaGroupBuffer = new Map();
 
 /**
  * Shared Telegram Bot API helpers supporting Webhook, Long-Polling,
@@ -21,16 +27,149 @@ export async function callTelegramApi(botToken, method, payload) {
   return data;
 }
 
+function splitBotCaption(rawCaption, fallbackTitle) {
+  const cleaned = String(rawCaption || '').trim();
+  if (!cleaned) {
+    return { title: fallbackTitle, caption: '' };
+  }
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const title = (lines[0] || fallbackTitle).slice(0, 90);
+  const caption = lines.slice(1).join(' ').slice(0, 260);
+  return { title, caption };
+}
+
+async function downloadTelegramFile(botToken, fileId) {
+  const info = await callTelegramApi(botToken, 'getFile', { file_id: fileId });
+  const filePath = info?.result?.file_path;
+  if (!filePath) {
+    throw new Error('Missing Telegram file_path');
+  }
+  const fileUrl = `https://api.telegram.org/file/bot${botToken}/${filePath}`;
+  const res = await fetch(fileUrl);
+  if (!res.ok) {
+    throw new Error(`Download failed: HTTP ${res.status}`);
+  }
+  const arr = await res.arrayBuffer();
+  return {
+    buffer: Buffer.from(arr),
+    filePath,
+  };
+}
+
+function getOrCreateBotDrama(db, posterFallback = '/posters/admin-avatar.jpg') {
+  const slug = 'linfafa-vip8-drops';
+  let drama = db.prepare('SELECT * FROM dramas WHERE slug = ?').get(slug);
+  if (!drama) {
+    const info = db
+      .prepare(`
+        INSERT INTO dramas (
+          slug, title_en, title_km, synopsis_en, synopsis_km,
+          genre, tags, poster_url, backdrop_url, is_featured, is_hot, release_year
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 2027)
+      `)
+      .run(
+        slug,
+        'LinFafa VIP8 Drops',
+        'ឈុតពិសេស LinFafa VIP8',
+        'Exclusive short videos & photo stories.',
+        'ឈុតវីដេអូ និងរូបភាពពិសេសៗប្រចាំថ្ងៃ។',
+        'Romance',
+        JSON.stringify(['VIP8', 'Hot']),
+        posterFallback,
+        posterFallback,
+      );
+    drama = db
+      .prepare('SELECT * FROM dramas WHERE id = ?')
+      .get(Number(info.lastInsertRowid));
+  }
+  const maxEp =
+    db
+      .prepare('SELECT COALESCE(MAX(episode_number), 0) AS max_num FROM episodes WHERE drama_id = ?')
+      .get(drama.id)?.max_num || 0;
+  return { drama, nextEpisodeNumber: maxEp + 1 };
+}
+
+function syncAfterBotWrite(db, store, config) {
+  store?.invalidateCatalog();
+  store?.markStateDirty();
+  if (config?.r2?.enabled && !config?.r2?.skipNetworkSync) {
+    syncCatalogToR2(db, config.r2, config.authSecret).catch((err) => {
+      console.error('[bot-r2-sync] error:', err.message);
+    });
+  }
+}
+
+async function publishPhotoPostFromBot({
+  db,
+  store,
+  config,
+  botToken,
+  webAppUrl,
+  chatId,
+  captionText,
+  photoUrls,
+}) {
+  const { title, caption } = splitBotCaption(captionText, 'រូបភាពថ្មី');
+  const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, photoUrls[0]);
+
+  db.exec('BEGIN');
+  try {
+    db.prepare(`
+      INSERT INTO episodes (
+        drama_id, episode_number, title_en, title_km,
+        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile,
+        thumbnail_url, duration_sec
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, ?, 15)
+    `).run(
+      drama.id,
+      nextEpisodeNumber,
+      title,
+      title,
+      caption,
+      caption,
+      photoUrls[0],
+      JSON.stringify(photoUrls),
+      photoUrls[0],
+    );
+    db.prepare(
+      'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
+    ).run(drama.id, drama.id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+
+  syncAfterBotWrite(db, store, config);
+
+  const launchUrl = webAppUrl?.startsWith('https://')
+    ? `${webAppUrl.replace(/\/+$/, '')}/?drama=${drama.id}&ep=${nextEpisodeNumber}`
+    : null;
+  await callTelegramApi(botToken, 'sendMessage', {
+    chat_id: chatId,
+    text: `✅ បានផុសរូបភាព (${photoUrls.length} សន្លឹក) ចូល LinFafa VIP8 រួចរាល់!\n📌 ${title}`,
+    reply_markup: launchUrl
+      ? {
+          inline_keyboard: [[{ text: '👀 បើកមើលក្នុង App', web_app: { url: launchUrl } }]],
+        }
+      : undefined,
+  });
+}
+
 export async function handleTelegramUpdate(
   update,
-  { botToken, webAppUrl, db = null, store = null },
+  { botToken, webAppUrl = '', db = null, store = null, config = null },
 ) {
   const msg = update?.message;
-  if (!msg || !msg.text) return;
+  if (!msg) return;
 
-  if (msg.text.startsWith('/start')) {
-    const chatId = msg.chat.id;
-    const from = msg.from;
+  const chatId = msg.chat?.id;
+  const from = msg.from;
+
+  if (msg.text && msg.text.startsWith('/start')) {
     const firstName = from?.first_name || 'Friend';
 
     // Record user as reachable when they /start the bot
@@ -52,7 +191,7 @@ export async function handleTelegramUpdate(
           inline_keyboard: [
             [
               {
-                text: '🎬 បើក KissDrama Shots / Watch Now',
+                text: '🎬 បើក LinFafa VIP8 / Watch Now',
                 web_app: { url: webAppUrl },
               },
             ],
@@ -64,10 +203,171 @@ export async function handleTelegramUpdate(
       chat_id: chatId,
       text:
         `សួស្តី ${firstName}! 🍿\n` +
-        `ស្វាគមន៍មកកាន់ KissDrama — កម្មវិធីទស្សនាឈុតរឿងភាគខ្លីៗបែបបញ្ឈរ!\n\n` +
-        `Welcome to KissDrama! Tap the button below to launch the Drama Shots Mini App.`,
+        `ស្វាគមន៍មកកាន់ LinFafa VIP8 — កម្មវិធីទស្សនាឈុតពិសេសៗ!\n\n` +
+        `Welcome to LinFafa VIP8! Tap the button below to launch the Mini App.`,
       reply_markup: replyMarkup,
     });
+    return;
+  }
+
+  // Handle Admin video / photo forward or upload directly into the Bot
+  const videoMedia =
+    msg.video ||
+    (msg.document && String(msg.document.mime_type || '').startsWith('video/')
+      ? msg.document
+      : null);
+  const photoArray = Array.isArray(msg.photo) && msg.photo.length > 0 ? msg.photo : null;
+
+  if (!videoMedia && !photoArray) return;
+  if (!db || msg.chat?.type !== 'private') return;
+
+  const senderId = String(from?.id || '');
+  const adminIds = Array.isArray(config?.adminTelegramIds) ? config.adminTelegramIds : [];
+  if (!adminIds.includes(senderId)) {
+    if (adminIds.length === 0 && chatId) {
+      await callTelegramApi(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `ℹ️ សូមបន្ថែម Telegram ID របស់បង (${senderId}) ទៅក្នុង ADMIN_TELEGRAM_IDS លើ Render ដើម្បីអាចផ្ញើវីដេអូផុសតាម Bot បាន!`,
+      }).catch(() => {});
+    }
+    return;
+  }
+
+  if (!config?.r2?.enabled) {
+    await callTelegramApi(botToken, 'sendMessage', {
+      chat_id: chatId,
+      text: '⚠️ Cloudflare R2 មិនទាន់បានកំណត់នៅលើ Server ទេ ដូច្នេះមិនអាចរក្សាទុក File តាម Bot បានទេ។',
+    });
+    return;
+  }
+
+  if (videoMedia) {
+    if (videoMedia.file_size && videoMedia.file_size > BOT_MAX_FILE_BYTES) {
+      await callTelegramApi(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: '⚠️ វីដេអូនេះធំជាង 20MB (ដែនកំណត់ Telegram Bot API)។ សូម Upload តាម Admin Studio ក្នុង Mini App វិញបង!',
+      });
+      return;
+    }
+
+    const { buffer } = await downloadTelegramFile(botToken, videoMedia.file_id);
+    const mime = videoMedia.mime_type || 'video/mp4';
+    const ext = mime.includes('webm') ? '.webm' : '.mp4';
+    const videoKey = `videos/bot-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+    const publicVideoUrl = await putR2BinaryObject(config.r2, videoKey, buffer, mime);
+
+    let thumbUrl = '/posters/admin-avatar.jpg';
+    const tgThumb = videoMedia.thumbnail || videoMedia.thumb;
+    if (tgThumb?.file_id) {
+      try {
+        const thumbData = await downloadTelegramFile(botToken, tgThumb.file_id);
+        const thumbKey = `posters/bot-thumb-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.jpg`;
+        thumbUrl = await putR2BinaryObject(config.r2, thumbKey, thumbData.buffer, 'image/jpeg');
+      } catch {
+        // Keep fallback thumbnail
+      }
+    }
+
+    const { title, caption } = splitBotCaption(msg.caption, 'វីដេអូថ្មី');
+    const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, thumbUrl);
+    const durationSec = Math.max(5, Math.round(Number(videoMedia.duration) || 60));
+
+    db.exec('BEGIN');
+    try {
+      db.prepare(`
+        INSERT INTO episodes (
+          drama_id, episode_number, title_en, title_km,
+          caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile,
+          thumbnail_url, duration_sec
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, ?, ?)
+      `).run(
+        drama.id,
+        nextEpisodeNumber,
+        title,
+        title,
+        caption,
+        caption,
+        publicVideoUrl,
+        thumbUrl,
+        durationSec,
+      );
+      db.prepare(
+        'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
+      ).run(drama.id, drama.id);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    syncAfterBotWrite(db, store, config);
+
+    const launchUrl = webAppUrl?.startsWith('https://')
+      ? `${webAppUrl.replace(/\/+$/, '')}/?drama=${drama.id}&ep=${nextEpisodeNumber}`
+      : null;
+    await callTelegramApi(botToken, 'sendMessage', {
+      chat_id: chatId,
+      text: `✅ បានផុសវីដេអូចូល LinFafa VIP8 រួចរាល់!\n📌 ${title} (${durationSec}s)`,
+      reply_markup: launchUrl
+        ? {
+            inline_keyboard: [[{ text: '▶️ បើកមើលក្នុង App', web_app: { url: launchUrl } }]],
+          }
+        : undefined,
+    });
+    return;
+  }
+
+  if (photoArray) {
+    const largest = photoArray[photoArray.length - 1];
+    const { buffer } = await downloadTelegramFile(botToken, largest.file_id);
+    const photoKey = `posters/bot-photo-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.jpg`;
+    const publicPhotoUrl = await putR2BinaryObject(config.r2, photoKey, buffer, 'image/jpeg');
+
+    const groupId = msg.media_group_id ? String(msg.media_group_id) : null;
+    if (!groupId) {
+      await publishPhotoPostFromBot({
+        db,
+        store,
+        config,
+        botToken,
+        webAppUrl,
+        chatId,
+        captionText: msg.caption || '',
+        photoUrls: [publicPhotoUrl],
+      });
+      return;
+    }
+
+    // Buffer multi-photo Telegram album updates into one Photo Carousel post
+    let entry = mediaGroupBuffer.get(groupId);
+    if (!entry) {
+      entry = {
+        urls: [],
+        captionText: '',
+        timer: null,
+      };
+      mediaGroupBuffer.set(groupId, entry);
+    }
+    entry.urls.push(publicPhotoUrl);
+    if (msg.caption && !entry.captionText) {
+      entry.captionText = msg.caption;
+    }
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      mediaGroupBuffer.delete(groupId);
+      publishPhotoPostFromBot({
+        db,
+        store,
+        config,
+        botToken,
+        webAppUrl,
+        chatId,
+        captionText: entry.captionText,
+        photoUrls: entry.urls,
+      }).catch((err) => {
+        console.error('[bot] photo album publish error:', err.message);
+      });
+    }, 900);
   }
 }
 
@@ -184,6 +484,7 @@ export function startTelegramBotPoller({
   webAppUrl,
   db = null,
   store = null,
+  config = null,
 }) {
   if (!botToken) {
     console.warn('[bot] BOT_TOKEN is empty; Telegram bot polling skipped.');
@@ -209,6 +510,7 @@ export function startTelegramBotPoller({
               webAppUrl,
               db,
               store,
+              config,
             }).catch((err) =>
               console.error('[bot] handleUpdate error:', err.message),
             );

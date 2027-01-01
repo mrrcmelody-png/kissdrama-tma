@@ -13,13 +13,20 @@ interface TelegramWebApp {
   };
   platform?: string;
   version?: string;
+  isFullscreen?: boolean;
   ready: () => void;
   expand: () => void;
+  requestFullscreen?: () => void;
+  exitFullscreen?: () => void;
   disableVerticalSwipes?: () => void;
   setHeaderColor?: (color: string) => void;
   setBackgroundColor?: (color: string) => void;
+  setBottomBarColor?: (color: string) => void;
   openTelegramLink?: (url: string) => void;
   requestWriteAccess?: (callback?: (allowed: boolean) => void) => void;
+  contentSafeAreaInset?: { top?: number; bottom?: number; left?: number; right?: number };
+  safeAreaInset?: { top?: number; bottom?: number; left?: number; right?: number };
+  onEvent?: (eventType: string, cb: () => void) => void;
   HapticFeedback?: {
     impactOccurred: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
     notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
@@ -65,8 +72,37 @@ export function initTelegramWebApp(): {
     tg.ready();
     tg.expand();
     tg.disableVerticalSwipes?.();
+    tg.requestFullscreen?.();
     tg.setHeaderColor?.('#000000');
     tg.setBackgroundColor?.('#000000');
+    tg.setBottomBarColor?.('#000000');
+
+    const syncSafeAreas = () => {
+      const topInset =
+        (tg.safeAreaInset?.top || 0) + (tg.contentSafeAreaInset?.top || 0);
+      const bottomInset =
+        (tg.safeAreaInset?.bottom || 0) + (tg.contentSafeAreaInset?.bottom || 0);
+      if (topInset > 0) {
+        document.documentElement.style.setProperty(
+          '--app-safe-top',
+          `${topInset}px`,
+        );
+      } else {
+        document.documentElement.style.removeProperty('--app-safe-top');
+      }
+      if (bottomInset > 0) {
+        document.documentElement.style.setProperty(
+          '--app-safe-bottom',
+          `${bottomInset}px`,
+        );
+      } else {
+        document.documentElement.style.removeProperty('--app-safe-bottom');
+      }
+    };
+    syncSafeAreas();
+    tg.onEvent?.('contentSafeAreaChanged', syncSafeAreas);
+    tg.onEvent?.('safeAreaChanged', syncSafeAreas);
+    tg.onEvent?.('fullscreenChanged', syncSafeAreas);
   } catch {
     // Ignore non-critical Telegram WebApp styling errors on older clients
   }

@@ -226,6 +226,26 @@ export function signR2Request({
   };
 }
 
+export async function putR2BinaryObject(r2Config, key, buffer, contentType) {
+  const { url, headers } = signR2Request({
+    method: 'PUT',
+    accountId: r2Config.accountId,
+    accessKeyId: r2Config.accessKeyId,
+    secretAccessKey: r2Config.secretAccessKey,
+    bucket: r2Config.bucket,
+    key,
+    body: buffer,
+    contentType,
+  });
+
+  const res = await fetch(url, { method: 'PUT', headers, body: buffer });
+  if (!res.ok) {
+    throw new Error(`R2 PUT ${key} failed: HTTP ${res.status}`);
+  }
+  const normalizedBase = r2Config.publicUrl.replace(/\/+$/, '');
+  return `${normalizedBase}/${key}`;
+}
+
 export async function putR2JsonObject(r2Config, key, data) {
   const body = JSON.stringify(data);
   const { url, headers } = signR2Request({

@@ -36,6 +36,7 @@ export function createBotWebhookRouter(config, db = null, store = null) {
       webAppUrl: config.webAppUrl,
       db,
       store,
+      config,
     }).catch((err) => {
       console.error('[bot] webhook update error:', err.message);
     });

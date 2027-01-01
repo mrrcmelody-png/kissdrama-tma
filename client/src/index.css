@@ -30,11 +30,11 @@
 }
 
 .safe-bottom {
-  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.65rem, var(--app-safe-bottom, env(safe-area-inset-bottom, 0px)));
 }
 
 .safe-top {
-  padding-top: max(0.65rem, env(safe-area-inset-top));
+  padding-top: calc(0.5rem + var(--app-safe-top, env(safe-area-inset-top, 0px)));
 }
 
 .rank-num-1 {
