@@ -435,6 +435,31 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   assert.equal(voicePayload.comment.media_type, 'voice');
   assert.equal(voicePayload.comment.audio_duration_sec, 4);
 
+  // Image comments must be rejected on both upload-url and POST comment
+  const imgUploadBlocked = await fetch(
+    `${baseUrl}/api/episodes/${firstEpisodeId}/comment-upload-url`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ filename: 'pic.jpg', contentType: 'image/jpeg' }),
+    },
+  );
+  assert.equal(imgUploadBlocked.status, 400);
+
+  const imgCommentBlocked = await fetch(
+    `${baseUrl}/api/episodes/${firstEpisodeId}/comments`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        body: '',
+        media_url: 'https://cdn.example.com/comments/pic.jpg',
+        media_type: 'image',
+      }),
+    },
+  );
+  assert.equal(imgCommentBlocked.status, 400);
+
   // 13. Notification write-access permission & Admin notifiableUsers count
   const permRes = await fetch(`${baseUrl}/api/auth/notify-permission`, {
     method: 'POST',

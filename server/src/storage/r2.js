@@ -18,10 +18,6 @@ const ALLOWED_IMAGE_TYPES = new Set([
 ]);
 
 const ALLOWED_COMMENT_MEDIA_TYPES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
   'audio/webm',
   'audio/mp4',
   'audio/mpeg',

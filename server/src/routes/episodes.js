@@ -399,10 +399,11 @@ export function createEpisodesRouter(
 
     const body = String(req.body?.body || '').trim();
     const mediaUrl = req.body?.media_url ? String(req.body.media_url).trim() : null;
-    const mediaType =
-      req.body?.media_type === 'image' || req.body?.media_type === 'voice'
-        ? req.body.media_type
-        : null;
+    const rawMediaType = req.body?.media_type ? String(req.body.media_type) : null;
+    if (rawMediaType === 'image') {
+      return res.status(400).json({ error: 'Image comments are disabled' });
+    }
+    const mediaType = rawMediaType === 'voice' ? 'voice' : null;
     const audioDurationSec = req.body?.audio_duration_sec
       ? Math.max(1, Math.min(120, Math.round(Number(req.body.audio_duration_sec))))
       : null;
@@ -411,7 +412,7 @@ export function createEpisodesRouter(
       return res.status(400).json({ error: 'Invalid media_url' });
     }
     if (mediaUrl && !mediaType) {
-      return res.status(400).json({ error: 'media_type must be image or voice' });
+      return res.status(400).json({ error: 'Only voice comments are supported for media' });
     }
     if ((!body && !mediaUrl) || body.length > 500) {
       return res

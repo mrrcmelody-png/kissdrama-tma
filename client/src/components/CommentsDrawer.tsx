@@ -2,7 +2,6 @@ import {
   AtSign,
   ChevronDown,
   Heart,
-  Image as ImageIcon,
   ListFilter,
   Mic,
   Pause,
@@ -170,33 +169,6 @@ export function CommentsDrawer({
       setErrorMsg(
         msg.includes('Authentication') ? strings.loginToComment : msg || 'Failed',
       );
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleImagePicked(file: File | undefined) {
-    if (!file || !episodeId) return;
-    setSubmitting(true);
-    setErrorMsg(null);
-    try {
-      const publicUrl = await uploadCommentMediaToR2(
-        episodeId,
-        file,
-        file.name,
-        file.type || 'image/webp',
-      );
-      const res = await postEpisodeComment(episodeId, {
-        body: draft.trim(),
-        parentId: replyTarget ? replyTarget.id : null,
-        mediaUrl: publicUrl,
-        mediaType: 'image',
-      });
-      triggerHaptic('success');
-      setDraft('');
-      insertCommentIntoList(res.comment, res.totalCount);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Image upload failed');
     } finally {
       setSubmitting(false);
     }
@@ -518,25 +490,6 @@ export function CommentsDrawer({
                   placeholder={strings.addComment}
                   className="min-w-0 flex-1 bg-transparent py-0.5 text-[13px] text-zinc-900 placeholder-zinc-400 outline-none"
                 />
-              )}
-
-              {r2Enabled && !recording && (
-                <label
-                  className="cursor-pointer p-1 text-zinc-600 hover:text-zinc-900"
-                  title="Upload image"
-                >
-                  <ImageIcon className="h-4.5 w-4.5" />
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    className="hidden"
-                    disabled={submitting}
-                    onChange={(e) => {
-                      handleImagePicked(e.target.files?.[0]);
-                      e.target.value = '';
-                    }}
-                  />
-                </label>
               )}
 
               {r2Enabled && (
