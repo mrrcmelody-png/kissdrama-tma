@@ -61,32 +61,21 @@ export function VerticalPlayer({
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [commentsEpisodeId, setCommentsEpisodeId] = useState<number | null>(null);
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
   const viewedIdsRef = useRef<Set<number>>(new Set());
   const historySyncedIdsRef = useRef<Set<number>>(new Set());
   const prewarmedUrlsRef = useRef<Set<string>>(new Set());
-  const touchStartXRef = useRef<number>(0);
-  const touchStartYRef = useRef<number | null>(null);
-  const gestureAxisRef = useRef<'x' | 'y' | null>(null);
-  const touchStartTimeRef = useRef<number>(0);
-  const wheelLockRef = useRef<number>(0);
-  const trackRef = useRef<HTMLDivElement | null>(null);
-  const heightRef = useRef<number>(
-    typeof window !== 'undefined' ? window.innerHeight : 800,
-  );
-  const rafIdRef = useRef<number | null>(null);
-  const commitTimerRef = useRef<number | null>(null);
-  const pendingOffsetRef = useRef<number>(0);
-  const dragBaseYRef = useRef<number>(0);
-  const visualIndexRef = useRef<number>(0);
-  const swipeTargetIndexRef = useRef<number | null>(null);
-  const hasMountedTrackRef = useRef<boolean>(false);
+  const scrollSettleTimerRef = useRef<number | null>(null);
+  const scrollSourceRef = useRef<boolean>(false);
+  const hasMountedRef = useRef<boolean>(false);
+  const safeIndexRef = useRef<number>(0);
 
   const visibleFeed =
     feedMode === 'following'
       ? feed.filter((item) => item.is_favorite_drama)
       : feed;
   const safeIndex = Math.min(activeIndex, Math.max(0, visibleFeed.length - 1));
+  safeIndexRef.current = safeIndex;
   const currentItem = visibleFeed[safeIndex] ?? null;
 
   const goNext = useCallback(() => {
@@ -133,79 +122,97 @@ export function VerticalPlayer({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [goNext, goPrev, drawerOpen, commentsEpisodeId]);
 
-  const applyPixelTransform = useCallback(
-    (targetIndex: number, offsetPx: number, animate: boolean) => {
-      const el = trackRef.current;
-      if (!el) return;
-      const h =
-        containerRef.current?.clientHeight ||
-        heightRef.current ||
-        window.innerHeight;
-      heightRef.current = h;
-      el.style.transition = animate
-        ? 'transform 210ms cubic-bezier(0.22, 1, 0.36, 1)'
-        : 'none';
-      const y = Math.round(-targetIndex * h + offsetPx);
-      el.style.transform = `translate3d(0, ${y}px, 0)`;
-    },
-    [],
-  );
-
-  const applyRawY = useCallback((yPx: number) => {
-    const el = trackRef.current;
+  const commitSettledScroll = useCallback(() => {
+    const el = scrollerRef.current;
     if (!el) return;
-    el.style.transition = 'none';
-    el.style.transform = `translate3d(0, ${Math.round(yPx)}px, 0)`;
-  }, []);
+    const h = el.clientHeight;
+    if (!h || visibleFeed.length === 0) return;
+    const nextIdx = Math.max(
+      0,
+      Math.min(visibleFeed.length - 1, Math.round(el.scrollTop / h)),
+    );
+    if (nextIdx !== safeIndexRef.current) {
+      scrollSourceRef.current = true;
+      triggerHaptic('light');
+      onChangeIndex(nextIdx);
+    }
+  }, [visibleFeed.length, onChangeIndex]);
 
+  // Native scrollend event (iOS 17.4+, Android Chrome) + debounced fallback
   useEffect(() => {
-    return () => {
-      if (commitTimerRef.current !== null) {
-        window.clearTimeout(commitTimerRef.current);
+    const el = scrollerRef.current;
+    if (!el) return;
+    const onScrollEnd = () => {
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
       }
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
+      commitSettledScroll();
+    };
+    el.addEventListener('scrollend', onScrollEnd);
+    return () => {
+      el.removeEventListener('scrollend', onScrollEnd);
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
       }
     };
-  }, []);
+  }, [commitSettledScroll]);
 
-  // Keep slide position pixel-locked when WebView resizes (e.g. Telegram expand)
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    heightRef.current = container.clientHeight || window.innerHeight;
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver((entries) => {
-      const nextH = entries[0]?.contentRect?.height;
-      if (nextH && Math.abs(nextH - heightRef.current) > 1) {
-        heightRef.current = nextH;
-        applyPixelTransform(safeIndex, 0, false);
-      }
-    });
-    ro.observe(container);
-    return () => ro.disconnect();
-  }, [safeIndex, applyPixelTransform]);
+  function handleScroll() {
+    if (scrollSettleTimerRef.current !== null) {
+      window.clearTimeout(scrollSettleTimerRef.current);
+    }
+    scrollSettleTimerRef.current = window.setTimeout(() => {
+      scrollSettleTimerRef.current = null;
+      commitSettledScroll();
+    }, 95);
+  }
 
+  // Sync scrollTop only when index changed programmatically (never fight native momentum)
   useLayoutEffect(() => {
-    visualIndexRef.current = safeIndex;
-    if (swipeTargetIndexRef.current === safeIndex) {
-      swipeTargetIndexRef.current = null;
-      hasMountedTrackRef.current = true;
+    const el = scrollerRef.current;
+    if (!el) return;
+    if (scrollSourceRef.current) {
+      scrollSourceRef.current = false;
+      hasMountedRef.current = true;
       return;
     }
-    const shouldAnimate = hasMountedTrackRef.current;
-    hasMountedTrackRef.current = true;
-    applyPixelTransform(safeIndex, 0, shouldAnimate);
-  }, [safeIndex, applyPixelTransform]);
+    const h = el.clientHeight || window.innerHeight;
+    const targetTop = safeIndex * h;
+    if (Math.abs(el.scrollTop - targetTop) > 2) {
+      el.scrollTo({
+        top: targetTop,
+        behavior: hasMountedRef.current ? 'smooth' : 'auto',
+      });
+    }
+    hasMountedRef.current = true;
+  }, [safeIndex, visibleFeed.length]);
 
-  // Pre-warm upcoming thumbnails, posters, and the next MP4 header chunk after transition settles
+  // Re-lock active slide position if WebView height changes (e.g. Telegram expand/fullscreen)
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let prevH = el.clientHeight || window.innerHeight;
+    const ro = new ResizeObserver((entries) => {
+      const nextH = entries[0]?.contentRect?.height;
+      if (nextH && Math.abs(nextH - prevH) > 1) {
+        prevH = nextH;
+        el.scrollTop = safeIndexRef.current * nextH;
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Pre-warm upcoming thumbnails, posters, comments, and next MP4 header chunk when settled
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       if (currentItem?.id) {
         prefetchEpisodeComments(currentItem.id, 'top');
       }
-      for (const offset of [1, 2]) {
+      for (const offset of [1, 2, 3]) {
         const next = visibleFeed[safeIndex + offset];
         if (!next) continue;
         for (const src of [next.thumbnail_url, next.drama_poster_url]) {
@@ -232,146 +239,13 @@ export function VerticalPlayer({
           signal: controller.signal,
         }).catch(() => {});
       }
-    }, 240);
+    }, 200);
 
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [safeIndex, visibleFeed]);
-
-  function cancelPendingDragFrame() {
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current);
-      rafIdRef.current = null;
-    }
-  }
-
-  function handleTouchStart(e: React.TouchEvent) {
-    if (drawerOpen || commentsEpisodeId !== null) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.tagName === 'INPUT') return;
-    cancelPendingDragFrame();
-    if (commitTimerRef.current !== null) {
-      window.clearTimeout(commitTimerRef.current);
-      commitTimerRef.current = null;
-    }
-    const h = containerRef.current?.clientHeight || heightRef.current || window.innerHeight;
-    heightRef.current = h;
-    const el = trackRef.current;
-    let liveY = -visualIndexRef.current * h;
-    if (el) {
-      const transformVal = window.getComputedStyle(el).transform;
-      if (transformVal && transformVal !== 'none') {
-        try {
-          liveY = new DOMMatrix(transformVal).m42;
-        } catch {
-          // Fallback to resting Y
-        }
-      }
-      el.style.transition = 'none';
-      el.style.transform = `translate3d(0, ${Math.round(liveY)}px, 0)`;
-    }
-    dragBaseYRef.current = liveY;
-    visualIndexRef.current = Math.max(
-      0,
-      Math.min(visibleFeed.length - 1, Math.round(-liveY / h)),
-    );
-    swipeTargetIndexRef.current = null;
-    pendingOffsetRef.current = 0;
-    gestureAxisRef.current = null;
-    touchStartXRef.current = e.touches[0].clientX;
-    touchStartYRef.current = e.touches[0].clientY;
-    touchStartTimeRef.current = performance.now();
-  }
-
-  function handleTouchMove(e: React.TouchEvent) {
-    if (touchStartYRef.current === null) return;
-    const rawDx = e.touches[0].clientX - touchStartXRef.current;
-    const rawDelta = e.touches[0].clientY - touchStartYRef.current;
-
-    if (gestureAxisRef.current === null) {
-      if (Math.abs(rawDx) < 5 && Math.abs(rawDelta) < 5) return;
-      gestureAxisRef.current =
-        Math.abs(rawDx) > Math.abs(rawDelta) * 1.15 ? 'x' : 'y';
-    }
-    if (gestureAxisRef.current === 'x') return;
-
-    const minY = -Math.max(0, visibleFeed.length - 1) * (heightRef.current || 640);
-    const desiredY = dragBaseYRef.current + rawDelta;
-    let clampedY = desiredY;
-    if (desiredY > 0) clampedY = desiredY * 0.25;
-    else if (desiredY < minY) clampedY = minY + (desiredY - minY) * 0.25;
-    pendingOffsetRef.current = clampedY - dragBaseYRef.current;
-
-    if (rafIdRef.current === null) {
-      rafIdRef.current = requestAnimationFrame(() => {
-        rafIdRef.current = null;
-        if (touchStartYRef.current !== null) {
-          applyRawY(dragBaseYRef.current + pendingOffsetRef.current);
-        }
-      });
-    }
-  }
-
-  function handleTouchEnd(e: React.TouchEvent) {
-    if (touchStartYRef.current === null) return;
-    cancelPendingDragFrame();
-    const axis = gestureAxisRef.current;
-    gestureAxisRef.current = null;
-    if (axis === 'x') {
-      touchStartYRef.current = null;
-      return;
-    }
-    const deltaY = touchStartYRef.current - e.changedTouches[0].clientY;
-    const elapsed = Math.max(16, performance.now() - touchStartTimeRef.current);
-    touchStartYRef.current = null;
-
-    const h = heightRef.current || 640;
-    const threshold = Math.min(54, h * 0.12);
-    const velocity = Math.abs(deltaY) / elapsed;
-    const isSwipe =
-      Math.abs(deltaY) >= threshold || (Math.abs(deltaY) >= 14 && velocity > 0.26);
-
-    const anchorIdx = visualIndexRef.current;
-    let targetIdx = anchorIdx;
-    if (isSwipe) {
-      if (deltaY > 0 && anchorIdx < visibleFeed.length - 1) {
-        targetIdx = anchorIdx + 1;
-      } else if (deltaY < 0 && anchorIdx > 0) {
-        targetIdx = anchorIdx - 1;
-      }
-    }
-
-    visualIndexRef.current = targetIdx;
-    // Run the 210ms GPU glide completely free of React re-renders or video decoder work
-    applyPixelTransform(targetIdx, 0, true);
-
-    if (targetIdx !== safeIndex) {
-      commitTimerRef.current = window.setTimeout(() => {
-        commitTimerRef.current = null;
-        swipeTargetIndexRef.current = targetIdx;
-        triggerHaptic('light');
-        onChangeIndex(targetIdx);
-      }, 215);
-    }
-  }
-
-  function handleTouchCancel() {
-    cancelPendingDragFrame();
-    gestureAxisRef.current = null;
-    touchStartYRef.current = null;
-    applyPixelTransform(safeIndex, 0, true);
-  }
-
-  function handleWheel(e: React.WheelEvent) {
-    const now = Date.now();
-    if (now - wheelLockRef.current < 450) return;
-    if (Math.abs(e.deltaY) < 28) return;
-    wheelLockRef.current = now;
-    if (e.deltaY > 0) goNext();
-    else goPrev();
-  }
+  }, [safeIndex, visibleFeed, currentItem?.id]);
 
   const handleOpenEpisodes = useCallback(async (dramaId: number) => {
     setDrawerOpen(true);
@@ -417,20 +291,12 @@ export function VerticalPlayer({
   }
 
   return (
-    <div
-      ref={containerRef}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchCancel}
-      onWheel={handleWheel}
-      className="relative h-full w-full touch-none overflow-hidden bg-black"
-    >
+    <div className="relative h-full w-full overflow-hidden bg-black">
       {/* TikTok-style Top Tab Bar: Discover | Following | For You + Search */}
-      <div className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3 pb-2 safe-top">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3 pb-2 safe-top">
         <div className="w-8" />
 
-        <div className="flex items-center gap-5 text-[15px] font-bold">
+        <div className="pointer-events-auto flex items-center gap-5 text-[15px] font-bold">
           <button
             type="button"
             onClick={onOpenDiscover}
@@ -475,7 +341,7 @@ export function VerticalPlayer({
         <button
           type="button"
           onClick={() => onOpenSearch()}
-          className="flex h-8 w-8 items-center justify-center text-white drop-shadow active:scale-90"
+          className="pointer-events-auto flex h-8 w-8 items-center justify-center text-white drop-shadow active:scale-90"
           aria-label="Search"
         >
           <Search className="h-5 w-5" />
@@ -501,65 +367,57 @@ export function VerticalPlayer({
         </div>
       ) : (
         <div
-          ref={trackRef}
-          className="h-full w-full will-change-transform"
+          ref={scrollerRef}
+          onScroll={handleScroll}
+          className="h-full w-full snap-y snap-mandatory overflow-y-auto bg-black no-scrollbar"
           style={{
-            backfaceVisibility: 'hidden',
-            WebkitBackfaceVisibility: 'hidden',
+            overscrollBehaviorY: 'contain',
+            touchAction: drawerOpen || commentsEpisodeId !== null ? 'none' : 'pan-y',
+            WebkitOverflowScrolling: 'touch',
           }}
         >
           {visibleFeed.map((item, idx) => {
             const isActive = idx === safeIndex;
-            const isNext = idx === safeIndex + 1;
-            const shouldLoad = isActive || isNext || idx === safeIndex - 1;
-            if (!shouldLoad) {
-              const showPreview = Math.abs(idx - safeIndex) <= 3;
-              const previewSrc =
-                showPreview && (item.thumbnail_url || item.drama_poster_url);
-              return (
-                <div
-                  key={item.id}
-                  className="flex h-full w-full shrink-0 items-center justify-center bg-black"
-                  style={{ contain: 'strict' }}
-                >
-                  {previewSrc && (
-                    <img
-                      src={previewSrc}
-                      alt=""
-                      decoding="async"
-                      className="h-full w-full object-contain"
-                    />
-                  )}
-                </div>
-              );
-            }
+            const shouldRenderSlide = Math.abs(idx - safeIndex) <= 2;
+            const showPreview = !shouldRenderSlide && Math.abs(idx - safeIndex) <= 4;
+            const previewSrc =
+              showPreview && (item.thumbnail_url || item.drama_poster_url);
+
             return (
               <div
                 key={item.id}
-                className="h-full w-full shrink-0"
+                className="h-full w-full shrink-0 snap-start snap-always bg-black"
                 style={{ contain: 'strict' }}
               >
-                <VideoSlide
-                  item={item}
-                  lang={lang}
-                  isActive={isActive}
-                  isNext={isNext}
-                  shouldLoad={shouldLoad}
-                  isAdmin={isAdmin}
-                  playbackRate={PLAYBACK_SPEEDS[speedIdx]}
-                  autoPlayNext={autoPlayNext}
-                  initialTimeSec={isActive ? resumeTimeSec : 0}
-                  onCycleSpeed={handleCycleSpeed}
-                  onLike={onToggleLike}
-                  onToggleFavorite={onToggleFavorite}
-                  onOpenEpisodes={handleOpenEpisodes}
-                  onOpenComments={handleOpenComments}
-                  onOpenDramaDetail={onOpenDramaDetail}
-                  onOpenCreatorProfile={onOpenCreatorProfile}
-                  onShare={handleShare}
-                  onEnded={goNext}
-                  onProgress={handleProgress}
-                />
+                {shouldRenderSlide ? (
+                  <VideoSlide
+                    item={item}
+                    lang={lang}
+                    isActive={isActive}
+                    shouldLoad={shouldRenderSlide}
+                    isAdmin={isAdmin}
+                    playbackRate={PLAYBACK_SPEEDS[speedIdx]}
+                    autoPlayNext={autoPlayNext}
+                    initialTimeSec={isActive ? resumeTimeSec : 0}
+                    onCycleSpeed={handleCycleSpeed}
+                    onLike={onToggleLike}
+                    onToggleFavorite={onToggleFavorite}
+                    onOpenEpisodes={handleOpenEpisodes}
+                    onOpenComments={handleOpenComments}
+                    onOpenDramaDetail={onOpenDramaDetail}
+                    onOpenCreatorProfile={onOpenCreatorProfile}
+                    onShare={handleShare}
+                    onEnded={goNext}
+                    onProgress={handleProgress}
+                  />
+                ) : previewSrc ? (
+                  <img
+                    src={previewSrc}
+                    alt=""
+                    decoding="async"
+                    className="h-full w-full object-contain"
+                  />
+                ) : null}
               </div>
             );
           })}

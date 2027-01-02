@@ -21,7 +21,6 @@ interface VideoSlideProps {
   item: FeedItem;
   lang: Lang;
   isActive: boolean;
-  isNext?: boolean;
   shouldLoad: boolean;
   isAdmin?: boolean;
   playbackRate: number;
@@ -43,7 +42,6 @@ export const VideoSlide = memo(function VideoSlide({
   item,
   lang,
   isActive,
-  isNext = false,
   shouldLoad,
   playbackRate,
   autoPlayNext,
@@ -129,12 +127,21 @@ export const VideoSlide = memo(function VideoSlide({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !shouldLoad || isPhotoPost) return;
+    if (!isActive || isPhotoPost || !video) {
+      setPaused(false);
+      setBuffering(false);
+      setHasFrame(false);
+      setVideoError(false);
+      return;
+    }
 
     let cancelled = false;
+    let removeUnlockListener: (() => void) | null = null;
     setVideoError(false);
     setHasFrame(false);
+    setPaused(false);
     appliedInitialSeekRef.current = false;
+    video.playbackRate = playbackRate;
 
     const isHls =
       item.stream_type === 'hls' || item.video_url.toLowerCase().includes('.m3u8');
@@ -143,6 +150,37 @@ export const VideoSlide = memo(function VideoSlide({
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
+
+    const startPlayback = () => {
+      const v = videoRef.current;
+      if (!v || cancelled) return;
+      v.muted = false;
+      const playPromise = v.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          v.muted = true;
+          v.play().catch(() => setPaused(true));
+
+          const unlockAudio = () => {
+            if (videoRef.current) {
+              videoRef.current.muted = false;
+              videoRef.current.play().catch(() => {});
+            }
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+          };
+          window.addEventListener('pointerdown', unlockAudio, { once: true });
+          window.addEventListener('touchstart', unlockAudio, { once: true });
+          window.addEventListener('keydown', unlockAudio, { once: true });
+          removeUnlockListener = () => {
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+          };
+        });
+      }
+    };
 
     if (isHls) {
       import('hls.js')
@@ -166,8 +204,10 @@ export const VideoSlide = memo(function VideoSlide({
                 setVideoError(true);
               }
             });
+            startPlayback();
           } else {
             videoRef.current.src = item.video_url;
+            startPlayback();
           }
         })
         .catch(() => {
@@ -175,10 +215,12 @@ export const VideoSlide = memo(function VideoSlide({
         });
     } else {
       video.src = item.video_url;
+      startPlayback();
     }
 
     return () => {
       cancelled = true;
+      removeUnlockListener?.();
       if (bufferingTimerRef.current) {
         window.clearTimeout(bufferingTimerRef.current);
         bufferingTimerRef.current = null;
@@ -193,74 +235,7 @@ export const VideoSlide = memo(function VideoSlide({
         video.load();
       }
     };
-  }, [item.video_url, item.stream_type, shouldLoad, isPhotoPost]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !shouldLoad || isPhotoPost) return;
-
-    video.playbackRate = playbackRate;
-
-    let removeUnlockListener: (() => void) | null = null;
-    let resetTimer: number | null = null;
-
-    if (isActive) {
-      video.muted = false;
-      setPaused(false);
-      const playPromise = video.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          // If browser blocks initial unmuted autoplay before first touch,
-          // start muted briefly and unmute immediately on first user gesture.
-          video.muted = true;
-          video.play().catch(() => setPaused(true));
-
-          const unlockAudio = () => {
-            if (videoRef.current) {
-              videoRef.current.muted = false;
-              videoRef.current.play().catch(() => {});
-            }
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('keydown', unlockAudio);
-          };
-          window.addEventListener('pointerdown', unlockAudio, { once: true });
-          window.addEventListener('touchstart', unlockAudio, { once: true });
-          window.addEventListener('keydown', unlockAudio, { once: true });
-          removeUnlockListener = () => {
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('keydown', unlockAudio);
-          };
-        });
-      }
-    } else {
-      // Keep inactive slides muted and defer seek reset well past the 220ms swipe animation
-      video.muted = true;
-      video.pause();
-      if (bufferingTimerRef.current) {
-        window.clearTimeout(bufferingTimerRef.current);
-        bufferingTimerRef.current = null;
-      }
-      setBuffering(false);
-      resetTimer = window.setTimeout(() => {
-        if (video.currentTime > 0) {
-          video.currentTime = 0;
-        }
-        if (rangeRef.current) rangeRef.current.value = '0';
-        if (timeTextRef.current) {
-          timeTextRef.current.textContent = `00:00 / ${formatTime(durationRef.current)}`;
-        }
-      }, 520);
-    }
-
-    return () => {
-      removeUnlockListener?.();
-      if (resetTimer !== null) {
-        window.clearTimeout(resetTimer);
-      }
-    };
-  }, [isActive, shouldLoad, isPhotoPost]);
+  }, [isActive, item.video_url, item.stream_type, isPhotoPost]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -464,6 +439,7 @@ export const VideoSlide = memo(function VideoSlide({
       onTouchMove={handlePhotoTouchMove}
       onTouchEnd={handlePhotoTouchEnd}
       className="relative h-full w-full overflow-hidden bg-black select-none"
+      style={{ touchAction: 'pan-y' }}
     >
       {isPhotoPost ? (
         <>
@@ -508,23 +484,23 @@ export const VideoSlide = memo(function VideoSlide({
       ) : (
         <>
           {/* Instant crisp thumbnail backdrop until first video frame renders */}
-          {!hasFrame && (item.thumbnail_url || item.drama_poster_url) && (
+          {(!hasFrame || !isActive) && (item.thumbnail_url || item.drama_poster_url) && (
             <img
               src={item.thumbnail_url || item.drama_poster_url}
-              alt={dramaTitle}
+              alt={displayHeading}
               decoding="async"
               className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain"
             />
           )}
 
-          {/* Pure black TikTok-style video stage */}
-          <video
-            ref={videoRef}
-            playsInline
-            muted={!isActive}
-            preload={isActive ? 'auto' : isNext ? 'metadata' : 'none'}
-            poster={item.thumbnail_url || item.drama_poster_url}
-            loop={!autoPlayNext}
+          {/* Only mount live <video> on the single active slide (zero decoder contention on low-end phones) */}
+          {isActive && (
+            <video
+              ref={videoRef}
+              playsInline
+              preload="auto"
+              poster={item.thumbnail_url || item.drama_poster_url}
+              loop={!autoPlayNext}
             onLoadedMetadata={(e) => {
               const vid = e.currentTarget;
               if (vid.duration && Number.isFinite(vid.duration)) {
@@ -581,6 +557,7 @@ export const VideoSlide = memo(function VideoSlide({
             style={{ transform: 'translateZ(0)' }}
             className="relative z-10 h-full w-full object-contain"
           />
+          )}
         </>
       )}
 
