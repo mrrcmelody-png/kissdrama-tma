@@ -76,8 +76,11 @@ export function VerticalPlayer({
   const safeIndexRef = useRef<number>(0);
   const isTouchingRef = useRef<boolean>(false);
   const touchStartYRef = useRef<number | null>(null);
+  const touchStartScreenYRef = useRef<number>(0);
   const touchStartXRef = useRef<number>(0);
   const touchStartScrollTopRef = useRef<number>(0);
+  const maxPullPxRef = useRef<number>(0);
+  const pullHideTimerRef = useRef<number | null>(null);
 
   const visibleFeed =
     feedMode === 'following'
@@ -214,28 +217,64 @@ export function VerticalPlayer({
       if (refreshTimerRef.current !== null) {
         window.clearTimeout(refreshTimerRef.current);
       }
+      if (pullHideTimerRef.current !== null) {
+        window.clearTimeout(pullHideTimerRef.current);
+      }
     };
   }, []);
+
+  useEffect(() => {
+    const pill = pullPillRef.current;
+    if (!pill) return;
+    if (refreshingTop) {
+      pill.style.visibility = 'visible';
+      pill.style.opacity = '1';
+      pill.style.transform = 'translate3d(-50%, 8px, 0) scale(1)';
+    } else if (!isTouchingRef.current) {
+      pill.style.opacity = '0';
+      pill.style.visibility = 'hidden';
+      pill.style.transform = 'translate3d(-50%, -8px, 0) scale(0.85)';
+    }
+  }, [refreshingTop]);
 
   function updatePullIndicator(offsetPx: number) {
     const pill = pullPillRef.current;
     if (!pill) return;
+    if (pullHideTimerRef.current !== null) {
+      window.clearTimeout(pullHideTimerRef.current);
+      pullHideTimerRef.current = null;
+    }
     if (offsetPx <= 4) {
-      pill.style.opacity = '';
-      pill.style.transform = '';
+      if (!refreshingTop) {
+        pill.style.opacity = '0';
+        pill.style.visibility = 'hidden';
+        pill.style.transform = 'translate3d(-50%, -8px, 0) scale(0.85)';
+      }
       return;
     }
-    const clamped = Math.min(68, offsetPx);
-    pill.style.opacity = String(Math.min(1, clamped / 40));
-    pill.style.transform = `translate3d(-50%, ${Math.round(clamped * 0.28)}px, 0) scale(${clamped >= 44 ? 1 : 0.92})`;
+    const clamped = Math.min(72, offsetPx);
+    pill.style.visibility = 'visible';
+    pill.style.opacity = String(Math.min(1, clamped / 26));
+    pill.style.transform = `translate3d(-50%, ${Math.round(clamped * 0.3)}px, 0) scale(${clamped >= 26 ? 1 : 0.92})`;
+    // Auto-clear safety timer if iOS swallows touchend
+    pullHideTimerRef.current = window.setTimeout(() => {
+      pullHideTimerRef.current = null;
+      if (!isTouchingRef.current && pullPillRef.current) {
+        pullPillRef.current.style.opacity = '0';
+        pullPillRef.current.style.visibility = 'hidden';
+        pullPillRef.current.style.transform = 'translate3d(-50%, -8px, 0) scale(0.85)';
+      }
+    }, 1200);
   }
 
   function handleScrollerTouchStart(e: React.TouchEvent<HTMLDivElement>) {
     isTouchingRef.current = true;
+    maxPullPxRef.current = 0;
     if (drawerOpen || commentsEpisodeId !== null) return;
     const el = scrollerRef.current;
     if (!el || e.touches.length !== 1) return;
     touchStartYRef.current = e.touches[0].clientY;
+    touchStartScreenYRef.current = e.touches[0].screenY;
     touchStartXRef.current = e.touches[0].clientX;
     touchStartScrollTopRef.current = el.scrollTop;
   }
@@ -251,43 +290,66 @@ export function VerticalPlayer({
       return;
     }
     const el = scrollerRef.current;
-    if (!el || el.scrollTop > 4) {
+    if (!el || el.scrollTop > 6) {
       updatePullIndicator(0);
       return;
     }
-    const dy = e.touches[0].clientY - touchStartYRef.current;
+    const clientDy = e.touches[0].clientY - touchStartYRef.current;
+    const screenDy = e.touches[0].screenY - touchStartScreenYRef.current;
+    const dy = Math.max(clientDy, screenDy);
     const dx = e.touches[0].clientX - touchStartXRef.current;
-    if (dy > 8 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+    if (dy > 6 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+      maxPullPxRef.current = Math.max(maxPullPxRef.current, dy);
       updatePullIndicator(dy * 0.75);
     } else {
       updatePullIndicator(0);
     }
   }
 
-  function handleScrollerTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+  function finishScrollerTouch(
+    changedTouch: React.Touch | undefined,
+    isCancel = false,
+  ) {
     isTouchingRef.current = false;
     updatePullIndicator(0);
     const startY = touchStartYRef.current;
+    const startScreenY = touchStartScreenYRef.current;
+    const maxPull = maxPullPxRef.current;
     touchStartYRef.current = null;
+    maxPullPxRef.current = 0;
+
     if (startY === null || drawerOpen || commentsEpisodeId !== null) return;
     const el = scrollerRef.current;
-    if (!el || visibleFeed.length <= 1 || e.changedTouches.length === 0) return;
+    if (!el || visibleFeed.length <= 1) return;
 
-    const dy = e.changedTouches[0].clientY - startY;
-    const dx = e.changedTouches[0].clientX - touchStartXRef.current;
-    const isVerticalDrag = Math.abs(dy) >= 44 && Math.abs(dy) > Math.abs(dx) * 1.15;
-    const stuckAtBoundary = Math.abs(el.scrollTop - touchStartScrollTopRef.current) <= 6;
-    if (isVerticalDrag && stuckAtBoundary) {
-      // Pull DOWN on the very first video -> Refresh and load a different random video
-      if (dy >= 44 && safeIndexRef.current === 0) {
-        triggerTopRefresh();
-        return;
-      }
-      // Pull UP past the last video -> Refresh to fresh random feed
-      if (dy <= -44 && safeIndexRef.current >= visibleFeed.length - 1) {
-        triggerTopRefresh();
-        return;
-      }
+    const clientDy = changedTouch ? changedTouch.clientY - startY : maxPull;
+    const screenDy = changedTouch ? changedTouch.screenY - startScreenY : maxPull;
+    const dy = changedTouch ? Math.max(clientDy, screenDy) : maxPull;
+    const dx = changedTouch ? changedTouch.clientX - touchStartXRef.current : 0;
+
+    // Pull DOWN on the very first video (including iOS negative overscroll or Telegram sheet drag)
+    const atTopBoundary = touchStartScrollTopRef.current <= 6 && el.scrollTop <= 6;
+    if (
+      atTopBoundary &&
+      safeIndexRef.current === 0 &&
+      (maxPull >= 26 || (dy >= 26 && Math.abs(dy) > Math.abs(dx) * 1.1))
+    ) {
+      triggerTopRefresh();
+      return;
+    }
+
+    if (isCancel || !changedTouch) return;
+
+    // Pull UP past the last video -> Refresh to fresh random feed
+    const atBottomBoundary = Math.abs(el.scrollTop - touchStartScrollTopRef.current) <= 6;
+    if (
+      atBottomBoundary &&
+      clientDy <= -44 &&
+      Math.abs(clientDy) > Math.abs(dx) * 1.15 &&
+      safeIndexRef.current >= visibleFeed.length - 1
+    ) {
+      triggerTopRefresh();
+      return;
     }
 
     // Also kick off playback immediately if flick momentum already crossed 65% of the next slide
@@ -498,6 +560,7 @@ export function VerticalPlayer({
         style={{
           top: 'calc(3rem + var(--app-safe-top, env(safe-area-inset-top, 0px)))',
           opacity: refreshingTop ? 1 : 0,
+          visibility: refreshingTop ? 'visible' : 'hidden',
           transform: refreshingTop
             ? 'translate3d(-50%, 8px, 0) scale(1)'
             : 'translate3d(-50%, -8px, 0) scale(0.85)',
@@ -539,12 +602,8 @@ export function VerticalPlayer({
           onScroll={handleScroll}
           onTouchStart={handleScrollerTouchStart}
           onTouchMove={handleScrollerTouchMove}
-          onTouchEnd={handleScrollerTouchEnd}
-          onTouchCancel={() => {
-            isTouchingRef.current = false;
-            touchStartYRef.current = null;
-            updatePullIndicator(0);
-          }}
+          onTouchEnd={(e) => finishScrollerTouch(e.changedTouches[0], false)}
+          onTouchCancel={(e) => finishScrollerTouch(e.changedTouches[0], true)}
           className="h-full w-full snap-y snap-mandatory overflow-y-auto bg-black no-scrollbar"
           style={{
             overscrollBehaviorY: 'contain',
