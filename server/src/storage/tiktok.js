@@ -250,23 +250,39 @@ export async function resolveTikTokCollection(
 
 async function resolveViaTikWm(cleanUrl, fetchImpl) {
   const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(cleanUrl)}`;
-  const res = await fetchImpl(endpoint, {
-    headers: DEFAULT_HEADERS,
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    throw new Error(`TikTok resolver HTTP ${res.status}`);
-  }
-  const json = await res.json();
-  if (!json || json.code !== 0 || !json.data) {
-    throw new Error(json?.msg || 'TikTok video could not be parsed');
-  }
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const res = await fetchImpl(endpoint, {
+      headers: DEFAULT_HEADERS,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (res.status === 429 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1300 * (attempt + 1)));
+      continue;
+    }
+    if (!res.ok) {
+      throw new Error(`TikTok resolver HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    const errMsg = String(json?.msg || '');
+    if (
+      (!json || json.code !== 0 || !json.data) &&
+      attempt < 2 &&
+      /limit|second|frequent|busy/i.test(errMsg)
+    ) {
+      await new Promise((r) => setTimeout(r, 1300 * (attempt + 1)));
+      continue;
+    }
+    if (!json || json.code !== 0 || !json.data) {
+      throw new Error(errMsg || 'TikTok video could not be parsed');
+    }
 
-  const normalized = normalizeTikWmItem(json.data);
-  if (!normalized) {
-    throw new Error('No playable TikTok video or photo found');
+    const normalized = normalizeTikWmItem(json.data);
+    if (!normalized) {
+      throw new Error('No playable TikTok video or photo found');
+    }
+    return normalized;
   }
-  return normalized;
+  throw new Error('TikTok resolver rate limited');
 }
 
 async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {

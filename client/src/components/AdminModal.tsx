@@ -249,7 +249,7 @@ export function AdminModal({
   }
 
   const TIKTOK_COLLECTOR_BOOKMARKLET =
-    "javascript:(()=>{const u=[...new Set([...document.querySelectorAll('a[href*=\"/video/\"],a[href*=\"/photo/\"]')].map(a=>a.href.split('?')[0]).filter(Boolean))];if(!u.length){alert('មិនទាន់ឃើញ Video Link ទេ! សូម Scroll ចុះក្រោមលើ TikTok បន្តិចសិន');return;}const t=u.join('\\n');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>alert('✅ បាន Copy '+u.length+' TikTok Links! ឥឡូវត្រឡប់មកបិទភ្ជាប់ចូល Admin Studio')).catch(()=>prompt('Copy Links ('+u.length+'):',t));}else{prompt('Copy Links ('+u.length+'):',t);}})()";
+    "javascript:(()=>{const u=[...new Set([...document.querySelectorAll('a[href*=\"/video/\"],a[href*=\"/photo/\"]')].map(a=>a.href.split('?')[0]).filter(s=>/\\/(?:video|photo)\\/\\d+/.test(s)))];if(!u.length){alert('មិនទាន់ឃើញ Video Link ទេ! សូម Scroll ចុះក្រោមលើ TikTok បន្តិចសិន');return;}const t=u.join('\\n');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>alert('✅ បាន Copy '+u.length+' TikTok Links! ឥឡូវត្រឡប់មកបិទភ្ជាប់ចូល Admin Studio')).catch(()=>prompt('Copy Links ('+u.length+'):',t));}else{prompt('Copy Links ('+u.length+'):',t);}})()";
 
   function isBatchCollectionInput(raw: string): boolean {
     const urls =

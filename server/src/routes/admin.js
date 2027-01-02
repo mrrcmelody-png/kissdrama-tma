@@ -737,9 +737,31 @@ export function createAdminRouter(db, config, store = null) {
           mirrorResolvedTikTokMedia(item, config.r2),
         );
       } else if (extractedUrls.length > 0) {
-        await runChunked(extractedUrls.slice(0, count), (url) =>
-          resolveAndImportWebMedia(url, config.r2),
-        );
+        const batchUrls = extractedUrls.slice(0, count);
+        const tikTokBatch = batchUrls.filter((u) => /tiktok\.com\//i.test(u));
+        const otherBatch = batchUrls.filter((u) => !/tiktok\.com\//i.test(u));
+
+        // Pace TikTok URLs sequentially (TikWM enforces ~1 req/sec) so all links succeed reliably
+        for (let i = 0; i < tikTokBatch.length; i += 1) {
+          if (i > 0) {
+            await new Promise((r) => setTimeout(r, 1150));
+          }
+          try {
+            const imported = await resolveAndImportWebMedia(
+              tikTokBatch[i],
+              config.r2,
+            );
+            importedMediaItems.push(imported);
+          } catch {
+            failedCount += 1;
+          }
+        }
+
+        if (otherBatch.length > 0) {
+          await runChunked(otherBatch, (url) =>
+            resolveAndImportWebMedia(url, config.r2),
+          );
+        }
       }
     } catch (err) {
       return res.status(502).json({
