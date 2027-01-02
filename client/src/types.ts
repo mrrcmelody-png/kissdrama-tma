@@ -69,6 +69,7 @@ export interface Episode {
   discover_tab?: string;
   search_tag?: string;
   author_name?: string;
+  audio_url?: string;
   thumbnail_url: string;
   duration_sec: number;
   likes_count: number;

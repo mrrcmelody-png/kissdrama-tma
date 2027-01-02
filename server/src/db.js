@@ -75,6 +75,7 @@ export function initDatabase(dbPath) {
       discover_tab TEXT NOT NULL DEFAULT '',
       search_tag TEXT NOT NULL DEFAULT '',
       author_name TEXT NOT NULL DEFAULT '',
+      audio_url TEXT NOT NULL DEFAULT '',
       thumbnail_url TEXT NOT NULL,
       duration_sec INTEGER NOT NULL DEFAULT 60,
       likes_count INTEGER NOT NULL DEFAULT 0,
@@ -193,6 +194,9 @@ export function initDatabase(dbPath) {
   }
   if (!epCols.some((c) => c.name === 'author_name')) {
     db.exec("ALTER TABLE episodes ADD COLUMN author_name TEXT NOT NULL DEFAULT '';");
+  }
+  if (!epCols.some((c) => c.name === 'audio_url')) {
+    db.exec("ALTER TABLE episodes ADD COLUMN audio_url TEXT NOT NULL DEFAULT '';");
   }
   if (!epCols.some((c) => c.name === 'real_views_count')) {
     db.exec('ALTER TABLE episodes ADD COLUMN real_views_count INTEGER NOT NULL DEFAULT 0;');

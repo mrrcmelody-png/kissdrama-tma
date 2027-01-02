@@ -365,6 +365,7 @@ export function adminImportTikTok(url: string, adminKey?: string) {
     authorName?: string;
     videoUrl: string;
     thumbnailUrl: string;
+    audioUrl?: string;
     photoUrls: string[];
     durationSec: number;
     mirroredToR2: boolean;
@@ -393,6 +394,7 @@ export function adminAddEpisode(
     discover_tab?: string;
     search_tag?: string;
     author_name?: string;
+    audio_url?: string;
     duration_sec: number;
     notify_users?: boolean;
   },

@@ -804,6 +804,7 @@ test('extractTikTokUrl validates TikTok domains and resolves mocked video/photo 
         code: 0,
         data: {
           title: 'Cute Photos',
+          music: 'https://cdn.example.com/song.mp3',
           cover: 'https://cdn.example.com/c.jpg',
           images: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg'],
         },
@@ -818,4 +819,5 @@ test('extractTikTokUrl validates TikTok domains and resolves mocked video/photo 
   );
   assert.equal(photoRes.kind, 'photo');
   assert.equal(photoRes.photoUrls.length, 2);
+  assert.equal(photoRes.audioUrl, 'https://cdn.example.com/song.mp3');
 });

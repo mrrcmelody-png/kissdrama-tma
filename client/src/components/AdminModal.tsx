@@ -105,6 +105,7 @@ export function AdminModal({
   const [epPostKind, setEpPostKind] = useState<'video' | 'photo'>('video');
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
   const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
+  const [epAudioUrl, setEpAudioUrl] = useState('');
   const [epShowOnProfile, setEpShowOnProfile] = useState(true);
   const [epShowOnDiscover, setEpShowOnDiscover] = useState(true);
   const [epIsPinned, setEpIsPinned] = useState(false);
@@ -241,10 +242,12 @@ export function AdminModal({
       if (res.kind === 'photo' && res.photoUrls.length > 0) {
         setEpPostKind('photo');
         setEpPhotoUrls(res.photoUrls);
+        setEpAudioUrl(res.audioUrl || '');
       } else {
         setEpPostKind('video');
         setEpVideoUrl(res.videoUrl);
         if (res.thumbnailUrl) setEpThumbUrl(res.thumbnailUrl);
+        setEpAudioUrl('');
         setEpDuration(res.durationSec || 30);
       }
       if (res.title && !epTitleKm.trim()) {
@@ -327,6 +330,7 @@ export function AdminModal({
           discover_tab: epDiscoverTab.trim(),
           search_tag: epSearchTag.trim(),
           author_name: epAuthorName.trim(),
+          audio_url: epPostKind === 'photo' && epAudioUrl.trim() ? epAudioUrl.trim() : '',
           duration_sec: epPostKind === 'photo' ? 15 : epDuration,
           notify_users: notifyUsers,
         },
@@ -342,6 +346,7 @@ export function AdminModal({
       setEpCaption('');
       setEpSearchTag('');
       setEpAuthorName('');
+      setEpAudioUrl('');
       setEpDiscoverTab('');
       setEpVideoUrl('');
       setEpThumbUrl('');
@@ -1479,6 +1484,13 @@ export function AdminModal({
                           ))}
                         </div>
                       )}
+
+                      <input
+                        value={epAudioUrl}
+                        onChange={(e) => setEpAudioUrl(e.target.value)}
+                        placeholder="🎵 Link ចម្រៀងផ្ទៃខាងក្រោយ (.mp3 — ទាញអូតូពី TikTok)"
+                        className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none placeholder:text-white/40"
+                      />
                     </div>
                   )}
                   {uploadPct !== null && (

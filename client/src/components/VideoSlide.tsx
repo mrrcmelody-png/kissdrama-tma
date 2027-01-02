@@ -59,6 +59,7 @@ export const VideoSlide = memo(function VideoSlide({
 }: VideoSlideProps) {
   const strings = t(lang);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const tapTimerRef = useRef<number | null>(null);
   const bufferingTimerRef = useRef<number | null>(null);
@@ -80,6 +81,7 @@ export const VideoSlide = memo(function VideoSlide({
   // TikTok Photo Mode horizontal carousel state
   const photos = item.photo_urls && item.photo_urls.length > 0 ? item.photo_urls : [];
   const isPhotoPost = photos.length > 0 || item.stream_type === 'photo';
+  const bgAudioUrl = isPhotoPost ? (item.audio_url || '').trim() : '';
   const [photoIndex, setPhotoIndex] = useState(0);
   const photoStageRef = useRef<HTMLDivElement | null>(null);
   const photoTrackRef = useRef<HTMLDivElement | null>(null);
@@ -238,6 +240,48 @@ export const VideoSlide = memo(function VideoSlide({
   }, [isActive, item.video_url, item.stream_type, isPhotoPost]);
 
   useEffect(() => {
+    const audio = audioRef.current;
+    if (!isActive || !bgAudioUrl || !audio) {
+      return;
+    }
+
+    let cancelled = false;
+    let removeUnlockListener: (() => void) | null = null;
+    audio.muted = false;
+    setPaused(false);
+
+    const playPromise = audio.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        const unlockAudio = () => {
+          if (!cancelled && audioRef.current) {
+            audioRef.current.muted = false;
+            audioRef.current.play().catch(() => {});
+          }
+          window.removeEventListener('pointerdown', unlockAudio);
+          window.removeEventListener('touchstart', unlockAudio);
+          window.removeEventListener('keydown', unlockAudio);
+        };
+        window.addEventListener('pointerdown', unlockAudio, { once: true });
+        window.addEventListener('touchstart', unlockAudio, { once: true });
+        window.addEventListener('keydown', unlockAudio, { once: true });
+        removeUnlockListener = () => {
+          window.removeEventListener('pointerdown', unlockAudio);
+          window.removeEventListener('touchstart', unlockAudio);
+          window.removeEventListener('keydown', unlockAudio);
+        };
+      });
+    }
+
+    return () => {
+      cancelled = true;
+      removeUnlockListener?.();
+      audio.pause();
+      audio.currentTime = 0;
+    };
+  }, [isActive, bgAudioUrl]);
+
+  useEffect(() => {
     if (videoRef.current) {
       videoRef.current.playbackRate = playbackRate;
     }
@@ -249,6 +293,22 @@ export const VideoSlide = memo(function VideoSlide({
   }
 
   function togglePlay() {
+    if (bgAudioUrl) {
+      const audio = audioRef.current;
+      if (!audio) return;
+      if (audio.paused) {
+        audio.muted = false;
+        audio.play().catch(() => {});
+        setPaused(false);
+        flashState(false);
+      } else {
+        audio.pause();
+        setPaused(true);
+        flashState(true);
+      }
+      return;
+    }
+
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
@@ -289,7 +349,7 @@ export const VideoSlide = memo(function VideoSlide({
     }
 
     lastTapRef.current = now;
-    if (isPhotoPost) return;
+    if (isPhotoPost && !bgAudioUrl) return;
     tapTimerRef.current = window.setTimeout(() => {
       togglePlay();
       tapTimerRef.current = null;
@@ -443,6 +503,17 @@ export const VideoSlide = memo(function VideoSlide({
     >
       {isPhotoPost ? (
         <>
+          {isActive && bgAudioUrl && (
+            <audio
+              ref={audioRef}
+              src={bgAudioUrl}
+              loop
+              playsInline
+              preload="auto"
+              className="hidden"
+            />
+          )}
+
           {/* Subtle ambient backdrop behind photo (active only to avoid offscreen GPU blur cost) */}
           {isActive && photos[photoIndex] && (
             <img

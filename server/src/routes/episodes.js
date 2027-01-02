@@ -118,6 +118,7 @@ export function createEpisodesRouter(
         discover_tab: row.discover_tab || '',
         search_tag: row.search_tag || '',
         author_name: row.author_name || '',
+        audio_url: row.audio_url || '',
         real_views_count: (row.real_views_count ?? 0) + pending,
         is_liked: likedSet.has(row.id),
         is_favorite_drama: favoriteSet.has(row.drama_id),

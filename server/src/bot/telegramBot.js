@@ -116,6 +116,7 @@ async function publishPhotoPostFromBot({
   captionText,
   photoUrls,
   authorName = '',
+  audioUrl = '',
 }) {
   const { title, caption } = splitBotCaption(captionText, 'រូបភាពថ្មី');
   const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, photoUrls[0]);
@@ -125,9 +126,9 @@ async function publishPhotoPostFromBot({
     db.prepare(`
       INSERT INTO episodes (
         drama_id, episode_number, title_en, title_km,
-        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, author_name,
+        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, author_name, audio_url,
         thumbnail_url, duration_sec
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, 15)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, ?, 15)
     `).run(
       drama.id,
       nextEpisodeNumber,
@@ -138,6 +139,7 @@ async function publishPhotoPostFromBot({
       photoUrls[0],
       JSON.stringify(photoUrls),
       authorName,
+      audioUrl,
       photoUrls[0],
     );
     db.prepare(
@@ -238,6 +240,7 @@ export async function handleTelegramUpdate(
           captionText: imported.title || '',
           photoUrls: imported.photoUrls,
           authorName: imported.authorName || '',
+          audioUrl: imported.audioUrl || '',
         });
         return;
       }

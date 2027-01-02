@@ -3,6 +3,7 @@ import { putR2BinaryObject } from './r2.js';
 
 const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 
 const DEFAULT_HEADERS = {
   'User-Agent':
@@ -97,6 +98,10 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
     data.origin_cover || data.cover || '',
     origin,
   );
+  const musicUrl = resolveAbsoluteUrl(
+    data.music || data.music_info?.play || (images.length > 0 ? data.play : '') || '',
+    origin,
+  );
   const title = String(data.title || '').trim().slice(0, 220);
   const authorName = String(
     data.author?.nickname || data.author?.unique_id || '',
@@ -115,6 +120,7 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
     authorName,
     playUrl,
     coverUrl,
+    musicUrl,
     images,
     durationSec,
     referer: 'https://www.tikwm.com/',
@@ -160,6 +166,7 @@ async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
   const coverUrl = String(
     item.video?.originCover || item.video?.cover || '',
   ).trim();
+  const musicUrl = String(item.music?.playUrl || '').trim();
   const title = String(item.desc || '').trim().slice(0, 220);
   const authorName = String(
     item.author?.nickname || item.author?.uniqueId || '',
@@ -176,9 +183,9 @@ async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
     kind: images.length > 0 ? 'photo' : 'video',
     title,
     authorName,
-    title,
     playUrl,
     coverUrl,
+    musicUrl,
     images,
     durationSec,
     referer: 'https://www.tiktok.com/',
@@ -219,6 +226,7 @@ export async function resolveAndImportTikTokMedia(
       thumbnailUrl:
         resolved.coverUrl ||
         (resolved.kind === 'photo' ? resolved.images[0] : ''),
+      audioUrl: resolved.kind === 'photo' ? resolved.musicUrl || '' : '',
       photoUrls: resolved.images,
       durationSec: resolved.kind === 'photo' ? 15 : resolved.durationSec,
       mirroredToR2: false,
@@ -247,12 +255,40 @@ export async function resolveAndImportTikTokMedia(
       mirroredPhotos.push(r2Url);
     }
 
+    let mirroredAudioUrl = '';
+    if (resolved.musicUrl) {
+      try {
+        const { buffer: audioBuf, contentType: audioCt } = await fetchBinaryWithLimit(
+          resolved.musicUrl,
+          MAX_AUDIO_BYTES,
+          fetchImpl,
+          extraHeaders,
+        );
+        const audioMime = audioCt.startsWith('audio/') ? audioCt : 'audio/mpeg';
+        const audioExt = audioMime.includes('mp4') || audioMime.includes('aac')
+          ? '.m4a'
+          : audioMime.includes('ogg')
+            ? '.ogg'
+            : '.mp3';
+        const audioKey = `audio/tt-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${audioExt}`;
+        mirroredAudioUrl = await putR2BinaryObject(
+          r2Config,
+          audioKey,
+          audioBuf,
+          audioMime,
+        );
+      } catch {
+        // Keep photo carousel working even if audio track is unavailable
+      }
+    }
+
     return {
       kind: 'photo',
       title: resolved.title,
       authorName: resolved.authorName || '',
       videoUrl: mirroredPhotos[0],
       thumbnailUrl: mirroredPhotos[0],
+      audioUrl: mirroredAudioUrl,
       photoUrls: mirroredPhotos,
       durationSec: 15,
       mirroredToR2: true,
@@ -304,6 +340,7 @@ export async function resolveAndImportTikTokMedia(
     authorName: resolved.authorName || '',
     videoUrl: mirroredVideoUrl,
     thumbnailUrl: mirroredThumbUrl,
+    audioUrl: '',
     photoUrls: [],
     durationSec: resolved.durationSec,
     mirroredToR2: true,
