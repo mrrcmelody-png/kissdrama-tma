@@ -50,13 +50,15 @@ function toAbsoluteUrl(rawUrl, origin) {
   return '';
 }
 
-function pickBestEpisodePreviewImage(ep, drama, adminProfile, origin) {
+function pickBestEpisodePreviewImage(ep, drama, adminProfile, origin, preferSiteShareImage = false) {
   const photoUrls = parsePhotoUrls(ep?.photo_urls);
   const candidates = [
+    ...(preferSiteShareImage ? [adminProfile?.share_image_url] : []),
     ep?.thumbnail_url,
     ...photoUrls,
     ep?.author_photo_url,
     drama?.poster_url,
+    adminProfile?.share_image_url,
     adminProfile?.photo_url,
     '/posters/admin-avatar.jpg',
   ];
@@ -124,24 +126,37 @@ export function resolveShareMeta(
     }
   }
 
-  const rawTitle = episode
-    ? (episode.title_km || episode.title_en || '').trim() ||
-      (drama ? (drama.title_km || drama.title_en || '').trim() : '')
-    : drama
-      ? (drama.title_km || drama.title_en || '').trim()
-      : '';
+  const hasSiteShareTitle = !validDramaId && Boolean(adminProfile?.share_title);
+  const hasSiteShareDesc = !validDramaId && Boolean(adminProfile?.share_description);
+
+  const rawTitle = hasSiteShareTitle
+    ? adminProfile.share_title
+    : episode
+      ? (episode.title_km || episode.title_en || '').trim() ||
+        (drama ? (drama.title_km || drama.title_en || '').trim() : '')
+      : drama
+        ? (drama.title_km || drama.title_en || '').trim()
+        : '';
   const title = rawTitle || `${siteName} — ឈុតវីដេអូ និងរូបភាពពិសេសៗ`;
 
-  const rawDesc = episode
-    ? (episode.caption_km || episode.caption_en || '').trim() ||
-      (drama ? (drama.synopsis_km || drama.synopsis_en || '').trim() : '')
-    : '';
+  const rawDesc = hasSiteShareDesc
+    ? adminProfile.share_description
+    : episode
+      ? (episode.caption_km || episode.caption_en || '').trim() ||
+        (drama ? (drama.synopsis_km || drama.synopsis_en || '').trim() : '')
+      : '';
   const description =
     rawDesc ||
     (adminProfile?.bio ? `${adminProfile.bio} • ចុចមើលឈុតពិសេសៗឥឡូវនេះ!` : '') ||
     'ចុចមើលឈុតវីដេអូ និងរូបភាពពិសេសៗប្រចាំថ្ងៃលើ Telegram!';
 
-  const image = pickBestEpisodePreviewImage(episode, drama, adminProfile, origin);
+  const image = pickBestEpisodePreviewImage(
+    episode,
+    drama,
+    adminProfile,
+    origin,
+    !validDramaId,
+  );
   const canonicalUrl = sharePath
     ? `${origin}${sharePath}`
     : `${origin}${req.originalUrl || '/'}`;

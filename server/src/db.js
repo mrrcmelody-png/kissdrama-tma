@@ -387,6 +387,9 @@ export function getAdminPublicProfile(db, config) {
     likes_count: likesBase + (likesRow?.total || 0),
     chat_url: chatUrl,
     discover_tabs: discoverTabs,
+    share_title: String(saved.share_title || '').trim(),
+    share_description: String(saved.share_description || '').trim(),
+    share_image_url: String(saved.share_image_url || '').trim(),
   };
 }
 
@@ -456,6 +459,18 @@ export function saveAdminPublicProfile(db, input) {
     likes_base: Number.isFinite(Number(input.likes_base))
       ? Math.max(0, Math.floor(Number(input.likes_base)))
       : existing.likes_base || 158_000,
+    share_title:
+      typeof input.share_title === 'string'
+        ? input.share_title.trim().slice(0, 180)
+        : existing.share_title || '',
+    share_description:
+      typeof input.share_description === 'string'
+        ? input.share_description.trim().slice(0, 300)
+        : existing.share_description || '',
+    share_image_url:
+      typeof input.share_image_url === 'string'
+        ? input.share_image_url.trim().slice(0, 200_000)
+        : existing.share_image_url || '',
     discover_tabs: Array.isArray(input.discover_tabs)
       ? Array.from(
           new Set(

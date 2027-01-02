@@ -247,6 +247,9 @@ export function adminUpdateProfile(
     followers_count?: number;
     likes_base?: number;
     discover_tabs?: string[];
+    share_title?: string;
+    share_description?: string;
+    share_image_url?: string;
   },
   adminKey?: string,
 ) {
@@ -483,6 +486,7 @@ export function adminUpdateEpisodeFlags(
     title_en?: string;
     caption_km?: string;
     caption_en?: string;
+    thumbnail_url?: string;
     show_on_profile?: boolean;
     show_on_discover?: boolean;
     show_ep_label?: boolean;

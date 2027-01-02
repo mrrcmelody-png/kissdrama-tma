@@ -73,6 +73,7 @@ export function AdminModal({
   const [editingEpId, setEditingEpId] = useState<number | null>(null);
   const [editTitleKm, setEditTitleKm] = useState('');
   const [editCaptionKm, setEditCaptionKm] = useState('');
+  const [editThumbUrl, setEditThumbUrl] = useState('');
   const [editFloatingAd, setEditFloatingAd] = useState(false);
 
   // Admin Public Profile
@@ -87,6 +88,9 @@ export function AdminModal({
   const [profFollowing, setProfFollowing] = useState(84);
   const [profFollowers, setProfFollowers] = useState(128400);
   const [profLikesBase, setProfLikesBase] = useState(158000);
+  const [profShareTitle, setProfShareTitle] = useState('');
+  const [profShareDesc, setProfShareDesc] = useState('');
+  const [profShareImageUrl, setProfShareImageUrl] = useState('');
   const [discoverTabs, setDiscoverTabs] = useState<string[]>([]);
   const [newDiscoverTab, setNewDiscoverTab] = useState('');
 
@@ -163,6 +167,9 @@ export function AdminModal({
           setProfFollowing(res.adminProfile.following_count ?? 84);
           setProfFollowers(res.adminProfile.followers_count || 128400);
           setProfLikesBase(res.adminProfile.likes_base ?? 158000);
+          setProfShareTitle(res.adminProfile.share_title || '');
+          setProfShareDesc(res.adminProfile.share_description || '');
+          setProfShareImageUrl(res.adminProfile.share_image_url || '');
           setDiscoverTabs(res.adminProfile.discover_tabs || []);
         }
       })
@@ -592,7 +599,7 @@ export function AdminModal({
 
   async function handleR2Upload(
     file: File | undefined,
-    folder: 'posters' | 'videos' | 'adminPhoto' | 'adminCover',
+    folder: 'posters' | 'videos' | 'adminPhoto' | 'adminCover' | 'shareImage' | 'editThumb',
   ) {
     if (!file) return;
     setBusy(true);
@@ -622,6 +629,12 @@ export function AdminModal({
       } else if (folder === 'adminCover') {
         setProfCoverUrl(publicUrl);
         setMessage('Admin cover uploaded to Cloudflare R2! Click Save Admin Profile.');
+      } else if (folder === 'shareImage') {
+        setProfShareImageUrl(publicUrl);
+        setMessage('✅ រូបភាព Link Preview បាន Upload រួចរាល់! សូមចុច Save ដើម្បីរក្សាទុក។');
+      } else if (folder === 'editThumb') {
+        setEditThumbUrl(publicUrl);
+        setMessage('✅ រូបភាពផុសបាន Upload រួចរាល់! សូមចុច «💾 រក្សាទុក»។');
       } else {
         setEpVideoUrl(publicUrl);
         // Automatically capture a JPEG thumbnail frame from the uploaded video file
@@ -669,6 +682,9 @@ export function AdminModal({
           following_count: Math.max(0, Number(profFollowing) || 0),
           followers_count: Math.max(100_000, Number(profFollowers) || 128_400),
           likes_base: Math.max(0, Number(profLikesBase) || 0),
+          share_title: profShareTitle.trim(),
+          share_description: profShareDesc.trim(),
+          share_image_url: profShareImageUrl.trim(),
           discover_tabs: discoverTabs,
         },
         adminKey || undefined,
@@ -756,6 +772,7 @@ export function AdminModal({
     setEditingEpId(ep.id);
     setEditTitleKm((ep.title_km || ep.title_en || '').trim());
     setEditCaptionKm((ep.caption_km || ep.caption_en || '').trim());
+    setEditThumbUrl((ep.thumbnail_url || '').trim());
     setEditFloatingAd(Boolean(ep.show_floating_ad));
   }
 
@@ -766,6 +783,7 @@ export function AdminModal({
       const nextTitle =
         editTitleKm.trim() || ep.title_km || ep.title_en || `Video #${ep.episode_number}`;
       const nextCaption = editCaptionKm.trim();
+      const nextThumb = editThumbUrl.trim();
       await adminUpdateEpisodeFlags(
         ep.id,
         {
@@ -773,6 +791,7 @@ export function AdminModal({
           title_en: nextTitle,
           caption_km: nextCaption,
           caption_en: nextCaption,
+          thumbnail_url: nextThumb || undefined,
           show_floating_ad: editFloatingAd,
         },
         adminKey || undefined,
@@ -782,6 +801,7 @@ export function AdminModal({
         title_en: nextTitle,
         caption_km: nextCaption,
         caption_en: nextCaption,
+        ...(nextThumb ? { thumbnail_url: nextThumb } : {}),
         show_floating_ad: editFloatingAd,
       });
       setEditingEpId(null);
@@ -1073,6 +1093,30 @@ export function AdminModal({
               placeholder="Caption / សារខ្លី..."
               className="w-full rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#2AABEE]"
             />
+            <div className="flex items-center gap-1.5">
+              <input
+                value={editThumbUrl}
+                onChange={(e) => setEditThumbUrl(e.target.value)}
+                placeholder="រូបភាព Thumbnail / Preview URL..."
+                className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#2AABEE]"
+              />
+              {r2Configured && (
+                <label className="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-white/20">
+                  <Upload className="h-3 w-3 text-[#20D5EC]" />
+                  <span>Upload រូប</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="hidden"
+                    disabled={busy}
+                    onChange={(e) => {
+                      handleR2Upload(e.target.files?.[0], 'editThumb');
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
+            </div>
             <label className="flex items-center gap-2 text-xs font-bold text-[#38BDF8]">
               <input
                 type="checkbox"
@@ -1451,6 +1495,83 @@ export function AdminModal({
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
                 </div>
+
+                {/* Facebook / Social Link Preview Settings */}
+                <div className="space-y-2.5 rounded-2xl border border-[#1877F2]/40 bg-black/50 p-3">
+                  <p className="text-xs font-extrabold text-[#60A5FA]">
+                    🌐 កែ Link Preview (រូបភាព & ចំណងជើងពេលផុសលើ Facebook)
+                  </p>
+                  <div className="overflow-hidden rounded-xl border border-white/15 bg-[#1c1e21]">
+                    <img
+                      src={profShareImageUrl || profPhotoUrl || '/posters/admin-avatar.jpg'}
+                      alt="Link Preview"
+                      className="aspect-[16/9] w-full object-cover"
+                    />
+                    <div className="p-2.5">
+                      <p className="text-[10px] uppercase tracking-wider text-white/50">
+                        {typeof window !== 'undefined' ? window.location.hostname : 'jvpcambodia.com'}
+                      </p>
+                      <p className="truncate text-xs font-extrabold text-white">
+                        {profShareTitle || `${profName} — ឈុតវីដេអូ និងរូបភាពពិសេសៗ`}
+                      </p>
+                      <p className="line-clamp-1 text-[11px] text-white/65">
+                        {profShareDesc || profBio || 'ចុចមើលឈុតពិសេសៗឥឡូវនេះ!'}
+                      </p>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      ចំណងជើង Link Preview (Title)
+                    </label>
+                    <input
+                      value={profShareTitle}
+                      onChange={(e) => setProfShareTitle(e.target.value)}
+                      placeholder="ឧ. ឈុតពិសេសៗ 18+ ចុចមើលឥឡូវនេះ 🔥"
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#1877F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      អក្សរពិពណ៌នាខាងក្រោម (Description)
+                    </label>
+                    <input
+                      value={profShareDesc}
+                      onChange={(e) => setProfShareDesc(e.target.value)}
+                      placeholder="ឧ. ចុចមើលវីដេអូពេញដោយឥតគិតថ្លៃ..."
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#1877F2]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-white/75">
+                      រូបភាព Link Preview (Image URL)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={profShareImageUrl}
+                        onChange={(e) => setProfShareImageUrl(e.target.value)}
+                        placeholder="https://... (Upload រូបពីទូរសព្ទ)"
+                        className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#1877F2]"
+                      />
+                      {r2Configured && (
+                        <label className="flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#1877F2] px-3 py-2 text-[11px] font-bold text-white active:scale-95">
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>Upload រូប</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            disabled={busy}
+                            onChange={(e) => {
+                              handleR2Upload(e.target.files?.[0], 'shareImage');
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={busy}

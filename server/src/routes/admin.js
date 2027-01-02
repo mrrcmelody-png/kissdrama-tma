@@ -156,6 +156,9 @@ export function createAdminRouter(db, config, store = null) {
     if (body.cover_url && !isSafeProfilePhotoUrl(String(body.cover_url))) {
       return res.status(400).json({ error: 'Valid cover_url required' });
     }
+    if (body.share_image_url && !isSafeProfilePhotoUrl(String(body.share_image_url))) {
+      return res.status(400).json({ error: 'Valid share_image_url required' });
+    }
     if (
       body.chat_url &&
       String(body.chat_url).includes('://') &&

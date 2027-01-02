@@ -29,6 +29,9 @@ export interface AdminProfile {
   likes_count: number;
   chat_url: string | null;
   discover_tabs?: string[];
+  share_title?: string;
+  share_description?: string;
+  share_image_url?: string;
 }
 
 export interface Drama {

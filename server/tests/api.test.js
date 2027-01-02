@@ -1068,6 +1068,20 @@ test('Facebook social share preview routes return Open Graph title, description,
     assert.equal(slugRes.status, 200);
     const slugHtml = await slugRes.text();
     assert.ok(slugHtml.includes('property="og:title" content="ឈុតក្តៅសាច់ពិសេស"'));
+
+    // Site-wide customizable Link Preview on /s when Admin sets share_title & share_image_url
+    const { saveAdminPublicProfile } = await import('../src/db.js');
+    saveAdminPublicProfile(db, {
+      share_title: 'ចំណងជើងថ្មី Link Preview',
+      share_description: 'ខ្លឹមសារកែសម្រួលថ្មី',
+      share_image_url: 'https://cdn.example.com/custom-site-preview.jpg',
+    });
+    const siteShareRes = await fetch(`${baseUrl}/s`);
+    assert.equal(siteShareRes.status, 200);
+    const siteShareHtml = await siteShareRes.text();
+    assert.ok(siteShareHtml.includes('property="og:title" content="ចំណងជើងថ្មី Link Preview"'));
+    assert.ok(siteShareHtml.includes('property="og:description" content="ខ្លឹមសារកែសម្រួលថ្មី"'));
+    assert.ok(siteShareHtml.includes('property="og:image" content="https://cdn.example.com/custom-site-preview.jpg"'));
   } finally {
     app.locals.store?.stop();
     await new Promise((r) => server.close(r));
