@@ -24,7 +24,9 @@ import {
 } from '../src/storage/r2.js';
 import {
   extractTikTokUrl,
+  parseTikTokCollectionTarget,
   resolveAndImportTikTokMedia,
+  resolveTikTokCollection,
 } from '../src/storage/tiktok.js';
 import {
   assertPublicUrl,
@@ -850,6 +852,62 @@ test('extractTikTokUrl validates TikTok domains and resolves mocked video/photo 
   assert.equal(photoRes.kind, 'photo');
   assert.equal(photoRes.photoUrls.length, 2);
   assert.equal(photoRes.audioUrl, 'https://cdn.example.com/song.mp3');
+
+  assert.deepEqual(
+    parseTikTokCollectionTarget(
+      'https://www.tiktok.com/search?q=%E1%9E%9F%E1%9F%92%E1%9E%9A%E1%9E%B8%E1%9E%9F%E1%9F%92%E1%9E%A2%E1%9E%B6%E1%9E%8F&t=1798878714266',
+    ),
+    { type: 'search', keywords: 'ស្រីស្អាត' },
+  );
+  assert.deepEqual(
+    parseTikTokCollectionTarget('https://www.tiktok.com/@khmerstar'),
+    { type: 'user', uniqueId: '@khmerstar' },
+  );
+  assert.deepEqual(
+    parseTikTokCollectionTarget('https://www.tiktok.com/tag/cute'),
+    { type: 'search', keywords: '#cute' },
+  );
+  assert.equal(
+    parseTikTokCollectionTarget('https://www.tiktok.com/@demo/video/7142393816136437018'),
+    null,
+  );
+
+  const mockCollectionFetch = async (url, opts) => {
+    const bodyText = String(opts?.body || '');
+    assert.ok(url.includes('/api/feed/search'));
+    assert.ok(bodyText.includes('keywords='));
+    return new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          videos: [
+            {
+              title: 'Clip 1',
+              duration: 14,
+              play: 'https://cdn.example.com/v1.mp4',
+              cover: 'https://cdn.example.com/c1.jpg',
+              author: { nickname: 'Star 1', unique_id: 'star1' },
+            },
+            {
+              title: 'Clip 2 Slides',
+              images: ['https://cdn.example.com/p1.jpg'],
+              music: 'https://cdn.example.com/m2.mp3',
+              author: { nickname: 'Star 2', unique_id: 'star2' },
+            },
+          ],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  };
+
+  const batchItems = await resolveTikTokCollection(
+    'https://www.tiktok.com/search?q=ស្រីស្អាត&t=1798878714266',
+    { count: 10, fetchImpl: mockCollectionFetch },
+  );
+  assert.equal(batchItems.length, 2);
+  assert.equal(batchItems[0].kind, 'video');
+  assert.equal(batchItems[1].kind, 'photo');
 });
 
 test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gallery photos', async () => {

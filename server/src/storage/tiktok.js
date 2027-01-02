@@ -68,22 +68,8 @@ async function fetchBinaryWithLimit(url, maxBytes, fetchImpl, headers = {}) {
   return { buffer: buf, contentType };
 }
 
-async function resolveViaTikWm(cleanUrl, fetchImpl) {
-  const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(cleanUrl)}`;
-  const res = await fetchImpl(endpoint, {
-    headers: DEFAULT_HEADERS,
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    throw new Error(`TikTok resolver HTTP ${res.status}`);
-  }
-  const json = await res.json();
-  if (!json || json.code !== 0 || !json.data) {
-    throw new Error(json?.msg || 'TikTok video could not be parsed');
-  }
-
-  const data = json.data;
-  const origin = 'https://www.tikwm.com';
+function normalizeTikWmItem(data, origin = 'https://www.tikwm.com') {
+  if (!data || typeof data !== 'object') return null;
   const images = Array.isArray(data.images)
     ? data.images
         .map((u) => resolveAbsoluteUrl(u, origin))
@@ -114,9 +100,7 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
   );
   const durationSec = Math.max(5, Math.round(Number(data.duration) || 30));
 
-  if (images.length === 0 && !playUrl) {
-    throw new Error('No playable TikTok video or photo found');
-  }
+  if (images.length === 0 && !playUrl) return null;
 
   return {
     kind: images.length > 0 ? 'photo' : 'video',
@@ -130,6 +114,142 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
     durationSec,
     referer: 'https://www.tikwm.com/',
   };
+}
+
+/**
+ * Parse a TikTok collection URL (search, hashtag, or user profile) or plain keyword/@handle.
+ * Returns null when given a single video/photo post URL.
+ */
+export function parseTikTokCollectionTarget(rawInput, { allowPlainKeyword = false } = {}) {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+
+  const urlMatch = trimmed.match(/https?:\/\/[^\s<>"']+/i);
+  if (urlMatch) {
+    try {
+      const parsed = new URL(urlMatch[0]);
+      const host = parsed.hostname.toLowerCase();
+      if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) return null;
+
+      const path = parsed.pathname.replace(/\/+$/, '');
+      // Single post URLs (/video/... or /photo/... or shortlinks like vt.tiktok.com/ZS...)
+      if (/\/(?:video|photo)\/\d+/i.test(path)) return null;
+      if (host !== 'tiktok.com' && host !== 'www.tiktok.com' && host !== 'm.tiktok.com') {
+        return null;
+      }
+
+      // Search page: /search?q=... or /search/video?q=...
+      if (path === '/search' || path.startsWith('/search/')) {
+        const q = (parsed.searchParams.get('q') || '').trim();
+        if (q) return { type: 'search', keywords: q };
+      }
+
+      // Hashtag page: /tag/<name>
+      const tagMatch = path.match(/^\/tag\/([^/]+)/i);
+      if (tagMatch) {
+        const tag = decodeURIComponent(tagMatch[1]).replace(/^#/, '').trim();
+        if (tag) return { type: 'search', keywords: `#${tag}` };
+      }
+
+      // Profile page: /@username
+      const userMatch = path.match(/^\/@([^/]+)$/);
+      if (userMatch) {
+        const handle = decodeURIComponent(userMatch[1]).replace(/^@/, '').trim();
+        if (handle) return { type: 'user', uniqueId: `@${handle}` };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  if (!allowPlainKeyword) return null;
+  if (/^@[A-Za-z0-9._-]{2,}$/.test(trimmed)) {
+    return { type: 'user', uniqueId: trimmed };
+  }
+  return { type: 'search', keywords: trimmed.slice(0, 120) };
+}
+
+export async function resolveTikTokCollection(
+  rawInput,
+  { count = 10, cursor = 0, allowPlainKeyword = true, fetchImpl = fetch } = {},
+) {
+  const target = parseTikTokCollectionTarget(rawInput, { allowPlainKeyword });
+  if (!target) {
+    throw new Error('សូមដាក់ Link TikTok Search, Profile (@username), Hashtag ឬពាក្យស្វែងរកត្រឹមត្រូវ។');
+  }
+
+  const limit = Math.max(1, Math.min(20, Number(count) || 10));
+  const form = new URLSearchParams();
+  let endpoint = '';
+  if (target.type === 'user') {
+    endpoint = 'https://www.tikwm.com/api/user/posts';
+    form.set('unique_id', target.uniqueId);
+    form.set('count', String(limit));
+    form.set('cursor', String(cursor || 0));
+  } else {
+    endpoint = 'https://www.tikwm.com/api/feed/search';
+    form.set('keywords', target.keywords);
+    form.set('count', String(limit));
+    form.set('cursor', String(cursor || 0));
+    form.set('HD', '1');
+  }
+
+  const res = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      ...DEFAULT_HEADERS,
+      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+    },
+    body: form.toString(),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) {
+    throw new Error(`TikTok collection HTTP ${res.status}`);
+  }
+  const json = await res.json();
+  if (!json || json.code !== 0 || !json.data) {
+    throw new Error(json?.msg || 'មិនអាចទាញបញ្ជីវីដេអូពី TikTok Link នេះបានទេ');
+  }
+
+  const rawList = Array.isArray(json.data.videos)
+    ? json.data.videos
+    : Array.isArray(json.data.aweme_list)
+      ? json.data.aweme_list
+      : Array.isArray(json.data)
+        ? json.data
+        : [];
+
+  const items = rawList
+    .map((entry) => normalizeTikWmItem(entry))
+    .filter(Boolean)
+    .slice(0, limit);
+
+  if (items.length === 0) {
+    throw new Error('រកមិនឃើញវីដេអូ ឬរូបភាពក្នុង Link រួមនេះទេ');
+  }
+  return items;
+}
+
+async function resolveViaTikWm(cleanUrl, fetchImpl) {
+  const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(cleanUrl)}`;
+  const res = await fetchImpl(endpoint, {
+    headers: DEFAULT_HEADERS,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`TikTok resolver HTTP ${res.status}`);
+  }
+  const json = await res.json();
+  if (!json || json.code !== 0 || !json.data) {
+    throw new Error(json?.msg || 'TikTok video could not be parsed');
+  }
+
+  const normalized = normalizeTikWmItem(json.data);
+  if (!normalized) {
+    throw new Error('No playable TikTok video or photo found');
+  }
+  return normalized;
 }
 
 async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
@@ -225,6 +345,14 @@ export async function resolveAndImportTikTokMedia(
     }
   }
 
+  return mirrorResolvedTikTokMedia(resolved, r2Config, { fetchImpl });
+}
+
+export async function mirrorResolvedTikTokMedia(
+  resolved,
+  r2Config = null,
+  { fetchImpl = fetch } = {},
+) {
   const shouldMirrorToR2 = Boolean(r2Config?.enabled && !r2Config?.skipNetworkSync);
   if (!shouldMirrorToR2) {
     return {

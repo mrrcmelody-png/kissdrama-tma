@@ -441,6 +441,34 @@ export function adminAddEpisode(
   );
 }
 
+export function adminBatchImportEpisodes(
+  dramaId: number,
+  payload: {
+    input: string;
+    count?: number;
+    show_on_profile?: boolean;
+    show_on_discover?: boolean;
+    show_ep_label?: boolean;
+    is_pinned?: boolean;
+    show_floating_ad?: boolean;
+    discover_tab?: string;
+    search_tag?: string;
+  },
+  adminKey?: string,
+) {
+  return apiFetch<{
+    ok: boolean;
+    importedCount: number;
+    skippedCount: number;
+    failedCount: number;
+    episodes: Episode[];
+  }>(`/api/admin/dramas/${dramaId}/import-batch`, {
+    method: 'POST',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    body: JSON.stringify(payload),
+  });
+}
+
 export function adminDeleteEpisode(episodeId: number, adminKey?: string) {
   return apiFetch<{ ok: boolean }>(`/api/admin/episodes/${episodeId}`, {
     method: 'DELETE',

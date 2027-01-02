@@ -2,6 +2,7 @@ import { Cloud, Film, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   adminAddEpisode,
+  adminBatchImportEpisodes,
   adminClearCatalog,
   adminCreateDrama,
   adminDeleteDrama,
@@ -112,6 +113,7 @@ export function AdminModal({
   const [epVideoUrl, setEpVideoUrl] = useState('');
   const [epThumbUrl, setEpThumbUrl] = useState('');
   const [tiktokLinkInput, setTiktokLinkInput] = useState('');
+  const [batchCount, setBatchCount] = useState(10);
   const [importingTikTok, setImportingTikTok] = useState(false);
   const [epPostKind, setEpPostKind] = useState<'video' | 'photo'>('video');
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
@@ -245,9 +247,101 @@ export function AdminModal({
     }
   }
 
+  function isBatchCollectionInput(raw: string): boolean {
+    const urls = raw.match(/https?:\/\/[^\s<>"']+/gi) || [];
+    const firstUrl = urls[0];
+    if (urls.length === 0 || urls.length > 1 || !firstUrl) return true;
+    try {
+      const parsed = new URL(firstUrl);
+      const host = parsed.hostname.toLowerCase();
+      const path = parsed.pathname.replace(/\/+$/, '');
+      if (host !== 'tiktok.com' && host !== 'www.tiktok.com' && host !== 'm.tiktok.com') {
+        return false;
+      }
+      if (/\/(?:video|photo)\/\d+/i.test(path)) return false;
+      return (
+        path === '/search' ||
+        path.startsWith('/search/') ||
+        /^\/tag\/[^/]+/i.test(path) ||
+        /^\/@[^/]+$/.test(path)
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  async function ensureTargetDrama(): Promise<Drama> {
+    let targetDrama = selectedDrama || dramas[0] || null;
+    if (!targetDrama) {
+      const created = await adminCreateDrama(
+        {
+          title_en: 'LinFafa VIP8',
+          title_km: 'ឈុតពិសេស LinFafa VIP8',
+          synopsis_en: 'Exclusive short videos & photo stories.',
+          synopsis_km: 'ឈុតវីដេអូ និងរូបភាពពិសេសៗប្រចាំថ្ងៃ។',
+          genre: 'Romance',
+          tags: ['VIP8', 'Hot'],
+          poster_url: profPhotoUrl || POSTER_PRESETS[0],
+          is_featured: true,
+          is_hot: true,
+          notify_users: false,
+        },
+        adminKey || undefined,
+      );
+      targetDrama = created.drama;
+      setSelectedDrama(targetDrama);
+    }
+    return targetDrama;
+  }
+
+  async function handleBatchImportLinks(rawInput?: string) {
+    const linkInput = (rawInput ?? tiktokLinkInput).trim();
+    if (!linkInput) return;
+    setBusy(true);
+    setImportingTikTok(true);
+    setMessage(null);
+    try {
+      const targetDrama = await ensureTargetDrama();
+      const res = await adminBatchImportEpisodes(
+        targetDrama.id,
+        {
+          input: linkInput,
+          count: batchCount,
+          show_on_profile: epShowOnProfile,
+          show_on_discover: epShowOnDiscover,
+          show_ep_label: false,
+          is_pinned: epIsPinned,
+          show_floating_ad: epShowFloatingAd,
+          discover_tab: epDiscoverTab.trim(),
+          search_tag: epSearchTag.trim(),
+        },
+        adminKey || undefined,
+      );
+      setTiktokLinkInput('');
+      await selectDramaForPosting(targetDrama, 'post');
+      setMessage(
+        `✅ បានទាញ និងផុសរួមចំនួន ${res.importedCount} ឈុតរួចរាល់!` +
+          (res.skippedCount > 0 ? ` (រំលងឈុតជាន់ ${res.skippedCount})` : '') +
+          (res.failedCount > 0 ? ` (បរាជ័យ ${res.failedCount})` : ''),
+      );
+      onChanged();
+    } catch (err) {
+      setMessage(
+        err instanceof Error ? err.message : 'មិនអាចទាញផុសរួមពី Link នេះបានទេ',
+      );
+    } finally {
+      setImportingTikTok(false);
+      setBusy(false);
+    }
+  }
+
   async function handleImportTikTokUrl(rawInput?: string) {
     const link = (rawInput ?? tiktokLinkInput).trim();
     if (!link) return;
+    if (!rawInput && isBatchCollectionInput(link)) {
+      await handleBatchImportLinks(link);
+      return;
+    }
     setBusy(true);
     setImportingTikTok(true);
     setMessage(null);
@@ -310,26 +404,7 @@ export function AdminModal({
     setBusy(true);
     setMessage(null);
     try {
-      let targetDrama = selectedDrama || dramas[0] || null;
-      if (!targetDrama) {
-        const created = await adminCreateDrama(
-          {
-            title_en: 'LinFafa VIP8',
-            title_km: 'ឈុតពិសេស LinFafa VIP8',
-            synopsis_en: 'Exclusive short videos & photo stories.',
-            synopsis_km: 'ឈុតវីដេអូ និងរូបភាពពិសេសៗប្រចាំថ្ងៃ។',
-            genre: 'Romance',
-            tags: ['VIP8', 'Hot'],
-            poster_url: profPhotoUrl || POSTER_PRESETS[0],
-            is_featured: true,
-            is_hot: true,
-            notify_users: false,
-          },
-          adminKey || undefined,
-        );
-        targetDrama = created.drama;
-        setSelectedDrama(targetDrama);
-      }
+      const targetDrama = await ensureTargetDrama();
 
       const parsedEpNum = epNumInput.trim() ? Number(epNumInput.trim()) : undefined;
       if (parsedEpNum !== undefined && (!Number.isInteger(parsedEpNum) || parsedEpNum <= 0)) {
@@ -1664,28 +1739,48 @@ export function AdminModal({
                 )}
 
                 <form onSubmit={handleAddEpisode} className="space-y-3 rounded-2xl bg-[#16161a] p-3.5 ring-1 ring-white/10">
-                  {/* 1-Click Universal Link Importer (TikTok + Websites) */}
-                  <div className="space-y-1.5 rounded-2xl border border-[#25F4EE]/30 bg-black/60 p-2.5">
+                  {/* 1-Click Universal + Batch Collection Link Importer */}
+                  <div className="space-y-2 rounded-2xl border border-[#25F4EE]/30 bg-black/60 p-2.5">
                     <p className="text-[11px] font-extrabold text-[#25F4EE]">
-                      🌐 ផុសលឿនដោយបិទភ្ជាប់ Link (TikTok ឬ វេបសាយមានវីដេអូ/រូបភាព)
+                      🌐 ផុសលឿនដោយបិទភ្ជាប់ Link (១ឈុត ឬ Link រួម TikTok Search / @Account / ច្រើន Link)
                     </p>
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        value={tiktokLinkInput}
-                        onChange={(e) => setTiktokLinkInput(e.target.value)}
-                        placeholder="https://vt.tiktok.com/... ឬ Link វេបសាយ"
-                        className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#25F4EE]"
-                      />
+                    <textarea
+                      rows={2}
+                      value={tiktokLinkInput}
+                      onChange={(e) => setTiktokLinkInput(e.target.value)}
+                      placeholder="https://www.tiktok.com/search?q=ស្រីស្អាត ឬ @username ឬ Link ច្រើនដាក់មួយបន្ទាត់មួយ..."
+                      className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#25F4EE]"
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <select
+                        value={batchCount}
+                        onChange={(e) => setBatchCount(Number(e.target.value))}
+                        className="rounded-xl border border-white/15 bg-black px-2 py-2 text-[11px] font-bold text-white outline-none"
+                        title="ចំនួនវីដេអូទាញរួម"
+                      >
+                        <option value={5}>5 ឈុត</option>
+                        <option value={10}>10 ឈុត</option>
+                        <option value={15}>15 ឈុត</option>
+                        <option value={20}>20 ឈុត</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={busy || !tiktokLinkInput.trim()}
+                        onClick={() => handleBatchImportLinks()}
+                        className="flex-1 rounded-xl bg-gradient-to-r from-[#25F4EE] to-[#FE2C55] px-3 py-2 text-[11px] font-black text-black disabled:opacity-40 active:scale-95"
+                      >
+                        {importingTikTok ? 'កំពុងទាញ & ផុស...' : `⚡ ផុសរួម (${batchCount} ឈុត)`}
+                      </button>
                       <button
                         type="button"
                         disabled={busy || !tiktokLinkInput.trim()}
                         onClick={() => handleImportTikTokUrl()}
-                        className="shrink-0 rounded-xl bg-gradient-to-r from-[#25F4EE] to-[#FE2C55] px-3 py-2 text-[11px] font-black text-black disabled:opacity-40 active:scale-95"
+                        className="shrink-0 rounded-xl bg-white/15 px-3 py-2 text-[11px] font-bold text-white disabled:opacity-40 active:scale-95"
                       >
-                        {importingTikTok ? 'កំពុងទាញ...' : 'ទាញមាតិកា'}
+                        {importingTikTok ? '...' : 'ទាញ១ឈុត'}
                       </button>
                     </div>
-                    <label className="flex items-center gap-2 pt-1 text-[11px] font-semibold text-[#38BDF8]">
+                    <label className="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-[#38BDF8]">
                       <input
                         type="checkbox"
                         checked={epShowFloatingAd}

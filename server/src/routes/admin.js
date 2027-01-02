@@ -12,7 +12,12 @@ import {
   deleteR2ObjectByUrl,
   sanitizeUploadParams,
 } from '../storage/r2.js';
-import { resolveAndImportTikTokMedia } from '../storage/tiktok.js';
+import {
+  mirrorResolvedTikTokMedia,
+  parseTikTokCollectionTarget,
+  resolveAndImportTikTokMedia,
+  resolveTikTokCollection,
+} from '../storage/tiktok.js';
 import {
   isVideoMediaUrl,
   resolveAndImportWebMedia,
@@ -651,6 +656,240 @@ export function createAdminRouter(db, config, store = null) {
       }
       throw err;
     }
+  });
+
+  router.post('/dramas/:id/import-batch', requireAdmin, async (req, res) => {
+    const dramaId = Number(req.params.id);
+    if (!Number.isInteger(dramaId) || dramaId <= 0) {
+      return res.status(400).json({ error: 'Invalid drama id' });
+    }
+    const drama = db.prepare('SELECT * FROM dramas WHERE id = ?').get(dramaId);
+    if (!drama) {
+      return res.status(404).json({ error: 'Drama not found' });
+    }
+
+    const body = req.body || {};
+    const rawInput = String(body.input || '').trim();
+    if (!rawInput) {
+      return res
+        .status(400)
+        .json({ error: 'សូមបញ្ចូល Link រួម (TikTok Search/Profile ឬ Link ច្រើន)!' });
+    }
+
+    const count = Math.max(1, Math.min(20, Number(body.count) || 10));
+    const showOnProfile =
+      body.show_on_profile === false || body.show_on_profile === 0 ? 0 : 1;
+    const showOnDiscover =
+      body.show_on_discover === false || body.show_on_discover === 0 ? 0 : 1;
+    const showEpLabel =
+      body.show_ep_label === true || body.show_ep_label === 1 ? 1 : 0;
+    const showFloatingAd = body.show_floating_ad ? 1 : 0;
+    const isPinned = body.is_pinned ? 1 : 0;
+    const discoverTab = String(body.discover_tab || '').trim().slice(0, 30);
+    const searchTag = String(body.search_tag || '').trim().slice(0, 120);
+
+    const extractedUrls = Array.from(
+      new Set(rawInput.match(/https?:\/\/[^\s<>"']+/gi) || []),
+    ).slice(0, 20);
+
+    const importedMediaItems = [];
+    let failedCount = 0;
+
+    try {
+      const singleCollectionTarget =
+        extractedUrls.length === 0
+          ? parseTikTokCollectionTarget(rawInput, { allowPlainKeyword: true })
+          : extractedUrls.length === 1
+            ? parseTikTokCollectionTarget(extractedUrls[0], { allowPlainKeyword: false })
+            : null;
+
+      if (singleCollectionTarget) {
+        const resolvedList = await resolveTikTokCollection(rawInput, {
+          count,
+          allowPlainKeyword: true,
+        });
+        for (const item of resolvedList) {
+          try {
+            const mirrored = await mirrorResolvedTikTokMedia(item, config.r2);
+            importedMediaItems.push(mirrored);
+          } catch {
+            failedCount += 1;
+          }
+        }
+      } else if (extractedUrls.length > 0) {
+        for (const url of extractedUrls.slice(0, count)) {
+          try {
+            const imported = await resolveAndImportWebMedia(url, config.r2);
+            importedMediaItems.push(imported);
+          } catch {
+            failedCount += 1;
+          }
+        }
+      }
+    } catch (err) {
+      return res.status(502).json({
+        error:
+          err instanceof Error
+            ? err.message
+            : 'មិនអាចទាញមាតិកាពី Link រួមនេះបានទេ',
+      });
+    }
+
+    if (importedMediaItems.length === 0) {
+      return res.status(400).json({
+        error: 'រកមិនឃើញវីដេអូ ឬរូបភាពដែលអាចផុសបានពី Link នេះទេ។',
+      });
+    }
+
+    let nextEpNum =
+      (db
+        .prepare('SELECT COALESCE(MAX(episode_number), 0) AS max_num FROM episodes WHERE drama_id = ?')
+        .get(dramaId)?.max_num || 0) + 1;
+
+    const insertedEpisodes = [];
+    let skippedCount = 0;
+
+    db.exec('BEGIN');
+    try {
+      const insertStmt = db.prepare(`
+        INSERT INTO episodes (
+          drama_id, episode_number, title_en, title_km,
+          caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, show_floating_ad, is_pinned, discover_tab, search_tag, author_name, author_photo_url, source_domain, audio_url,
+          thumbnail_url, duration_sec
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const dupUrlStmt = db.prepare(
+        'SELECT id FROM episodes WHERE drama_id = ? AND video_url = ? LIMIT 1',
+      );
+      const dupTitleAuthorStmt = db.prepare(
+        'SELECT id FROM episodes WHERE drama_id = ? AND title_km = ? AND author_name = ? LIMIT 1',
+      );
+
+      for (const item of importedMediaItems) {
+        const photoUrls = Array.isArray(item.photoUrls) ? item.photoUrls : [];
+        const isPhotoPost =
+          (item.kind === 'photo' || item.kind === 'mixed') &&
+          photoUrls.length > 0;
+        const videoUrl = isPhotoPost ? photoUrls[0] : item.videoUrl;
+        if (!isSafeMediaUrl(videoUrl)) {
+          failedCount += 1;
+          continue;
+        }
+
+        const titleText = String(
+          item.title || item.description || item.authorName || `Video #${nextEpNum}`,
+        )
+          .trim()
+          .slice(0, 220);
+        const captionText = String(item.description || item.title || '')
+          .trim()
+          .slice(0, 600);
+        const authorName = String(item.authorName || '').trim().slice(0, 60);
+        const authorPhotoUrl = isSafeMediaUrl(item.authorAvatarUrl)
+          ? item.authorAvatarUrl
+          : '';
+        const sourceDomain = String(item.sourceDomain || 'tiktok.com')
+          .trim()
+          .toLowerCase()
+          .slice(0, 80);
+        const audioUrl =
+          isPhotoPost && isSafeMediaUrl(item.audioUrl) ? item.audioUrl : '';
+        const rawThumb = String(item.thumbnailUrl || '').trim();
+        const thumbUrl =
+          isSafeMediaUrl(rawThumb) && !isVideoMediaUrl(rawThumb)
+            ? rawThumb
+            : isPhotoPost && photoUrls[0] && !isVideoMediaUrl(photoUrls[0])
+              ? photoUrls[0]
+              : drama.poster_url;
+        const durationSec = Math.max(
+          5,
+          Math.round(Number(item.durationSec) || (isPhotoPost ? 15 : 30)),
+        );
+
+        if (dupUrlStmt.get(dramaId, videoUrl)) {
+          skippedCount += 1;
+          continue;
+        }
+        if (titleText && authorName && dupTitleAuthorStmt.get(dramaId, titleText, authorName)) {
+          skippedCount += 1;
+          continue;
+        }
+
+        const info = insertStmt.run(
+          dramaId,
+          nextEpNum,
+          titleText,
+          titleText,
+          captionText,
+          captionText,
+          videoUrl,
+          'mp4',
+          JSON.stringify(isPhotoPost ? photoUrls : []),
+          showOnProfile,
+          showOnDiscover,
+          showEpLabel,
+          showFloatingAd,
+          isPinned,
+          discoverTab,
+          searchTag,
+          authorName,
+          authorPhotoUrl,
+          sourceDomain,
+          audioUrl,
+          thumbUrl,
+          durationSec,
+        );
+        const row = db
+          .prepare('SELECT * FROM episodes WHERE id = ?')
+          .get(Number(info.lastInsertRowid));
+        if (row) {
+          insertedEpisodes.push({
+            ...row,
+            photo_urls: isPhotoPost ? photoUrls : [],
+            stream_type: isPhotoPost ? 'photo' : row.stream_type,
+            show_on_profile: Boolean(row.show_on_profile),
+            show_on_discover: Boolean(row.show_on_discover),
+            show_ep_label: Boolean(row.show_ep_label),
+            show_floating_ad: Boolean(row.show_floating_ad),
+            is_pinned: Boolean(row.is_pinned),
+            discover_tab: row.discover_tab || '',
+            real_views_count: row.real_views_count ?? 0,
+          });
+        }
+        nextEpNum += 1;
+      }
+
+      db.prepare(
+        'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
+      ).run(dramaId, dramaId);
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    if (discoverTab) {
+      const currentProfile = getAdminPublicProfile(db, config);
+      const existingTabs = Array.isArray(currentProfile.discover_tabs)
+        ? currentProfile.discover_tabs
+        : [];
+      if (!existingTabs.includes(discoverTab)) {
+        saveAdminPublicProfile(db, {
+          discover_tabs: [...existingTabs, discoverTab],
+        });
+      }
+    }
+
+    store?.invalidateCatalog();
+    triggerR2Sync();
+
+    return res.status(201).json({
+      ok: true,
+      importedCount: insertedEpisodes.length,
+      skippedCount,
+      failedCount,
+      episodes: insertedEpisodes,
+    });
   });
 
   router.patch('/episodes/:id', requireAdmin, (req, res) => {
