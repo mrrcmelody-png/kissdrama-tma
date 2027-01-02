@@ -1,4 +1,4 @@
-import { RefreshCw, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -62,11 +62,8 @@ export function VerticalPlayer({
   const [drawerEpisodes, setDrawerEpisodes] = useState<Episode[]>([]);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [commentsEpisodeId, setCommentsEpisodeId] = useState<number | null>(null);
-  const [refreshingTop, setRefreshingTop] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const pullPillRef = useRef<HTMLDivElement | null>(null);
-  const refreshTimerRef = useRef<number | null>(null);
   const viewedIdsRef = useRef<Set<number>>(new Set());
   const historySyncedIdsRef = useRef<Set<number>>(new Set());
   const prewarmedUrlsRef = useRef<Set<string>>(new Set());
@@ -80,7 +77,6 @@ export function VerticalPlayer({
   const touchStartXRef = useRef<number>(0);
   const touchStartScrollTopRef = useRef<number>(0);
   const maxPullPxRef = useRef<number>(0);
-  const pullHideTimerRef = useRef<number | null>(null);
 
   const visibleFeed =
     feedMode === 'following'
@@ -201,70 +197,7 @@ export function VerticalPlayer({
 
   function triggerTopRefresh() {
     triggerHaptic('medium');
-    setRefreshingTop(true);
-    if (refreshTimerRef.current !== null) {
-      window.clearTimeout(refreshTimerRef.current);
-    }
     onRefreshFeed?.();
-    refreshTimerRef.current = window.setTimeout(() => {
-      setRefreshingTop(false);
-      refreshTimerRef.current = null;
-    }, 550);
-  }
-
-  useEffect(() => {
-    return () => {
-      if (refreshTimerRef.current !== null) {
-        window.clearTimeout(refreshTimerRef.current);
-      }
-      if (pullHideTimerRef.current !== null) {
-        window.clearTimeout(pullHideTimerRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const pill = pullPillRef.current;
-    if (!pill) return;
-    if (refreshingTop) {
-      pill.style.visibility = 'visible';
-      pill.style.opacity = '1';
-      pill.style.transform = 'translate3d(-50%, 8px, 0) scale(1)';
-    } else if (!isTouchingRef.current) {
-      pill.style.opacity = '0';
-      pill.style.visibility = 'hidden';
-      pill.style.transform = 'translate3d(-50%, -8px, 0) scale(0.85)';
-    }
-  }, [refreshingTop]);
-
-  function updatePullIndicator(offsetPx: number) {
-    const pill = pullPillRef.current;
-    if (!pill) return;
-    if (pullHideTimerRef.current !== null) {
-      window.clearTimeout(pullHideTimerRef.current);
-      pullHideTimerRef.current = null;
-    }
-    if (offsetPx <= 4) {
-      if (!refreshingTop) {
-        pill.style.opacity = '0';
-        pill.style.visibility = 'hidden';
-        pill.style.transform = 'translate3d(-50%, -8px, 0) scale(0.85)';
-      }
-      return;
-    }
-    const clamped = Math.min(72, offsetPx);
-    pill.style.visibility = 'visible';
-    pill.style.opacity = String(Math.min(1, clamped / 26));
-    pill.style.transform = `translate3d(-50%, ${Math.round(clamped * 0.3)}px, 0) scale(${clamped >= 26 ? 1 : 0.92})`;
-    // Auto-clear safety timer if iOS swallows touchend
-    pullHideTimerRef.current = window.setTimeout(() => {
-      pullHideTimerRef.current = null;
-      if (!isTouchingRef.current && pullPillRef.current) {
-        pullPillRef.current.style.opacity = '0';
-        pullPillRef.current.style.visibility = 'hidden';
-        pullPillRef.current.style.transform = 'translate3d(-50%, -8px, 0) scale(0.85)';
-      }
-    }, 1200);
   }
 
   function handleScrollerTouchStart(e: React.TouchEvent<HTMLDivElement>) {
@@ -290,19 +223,13 @@ export function VerticalPlayer({
       return;
     }
     const el = scrollerRef.current;
-    if (!el || el.scrollTop > 6) {
-      updatePullIndicator(0);
-      return;
-    }
+    if (!el || el.scrollTop > 6) return;
     const clientDy = e.touches[0].clientY - touchStartYRef.current;
     const screenDy = e.touches[0].screenY - touchStartScreenYRef.current;
     const dy = Math.max(clientDy, screenDy);
     const dx = e.touches[0].clientX - touchStartXRef.current;
     if (dy > 6 && Math.abs(dy) > Math.abs(dx) * 1.1) {
       maxPullPxRef.current = Math.max(maxPullPxRef.current, dy);
-      updatePullIndicator(dy * 0.75);
-    } else {
-      updatePullIndicator(0);
     }
   }
 
@@ -311,7 +238,6 @@ export function VerticalPlayer({
     isCancel = false,
   ) {
     isTouchingRef.current = false;
-    updatePullIndicator(0);
     const startY = touchStartYRef.current;
     const startScreenY = touchStartScreenYRef.current;
     const maxPull = maxPullPxRef.current;
@@ -552,31 +478,6 @@ export function VerticalPlayer({
         >
           <Search className="h-5 w-5" />
         </button>
-      </div>
-
-      {/* Pull-to-Refresh indicator positioned cleanly below Telegram Fullscreen/safe-top bar */}
-      <div
-        ref={pullPillRef}
-        style={{
-          top: 'calc(3rem + var(--app-safe-top, env(safe-area-inset-top, 0px)))',
-          opacity: refreshingTop ? 1 : 0,
-          visibility: refreshingTop ? 'visible' : 'hidden',
-          transform: refreshingTop
-            ? 'translate3d(-50%, 8px, 0) scale(1)'
-            : 'translate3d(-50%, -8px, 0) scale(0.85)',
-        }}
-        className="pointer-events-none absolute left-1/2 z-40 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-black/80 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md transition-[opacity,transform] duration-200"
-      >
-        <RefreshCw className={`h-3.5 w-3.5 ${refreshingTop ? 'animate-spin text-[#25F4EE]' : ''}`} />
-        <span>
-          {refreshingTop
-            ? lang === 'km'
-              ? 'កំពុងប្ដូរ Video ថ្មី...'
-              : 'Refreshing...'
-            : lang === 'km'
-              ? 'ទាញដើម្បីប្ដូរ Video ថ្មី'
-              : 'Pull to refresh'}
-        </span>
       </div>
 
       {!currentItem ? (

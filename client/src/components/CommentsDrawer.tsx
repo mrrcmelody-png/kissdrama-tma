@@ -102,10 +102,19 @@ export function CommentsDrawer({
   onCountChange,
 }: CommentsDrawerProps) {
   const strings = t(lang);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordStartRef = useRef<number>(0);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragStartXRef = useRef<number>(0);
+  const dragStartTimeRef = useRef<number>(0);
+  const dragStartedInListRef = useRef<boolean>(false);
+  const draggingDownRef = useRef<boolean>(false);
+  const dragOffsetRef = useRef<number>(0);
+  const closeAnimTimerRef = useRef<number | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [sortMode, setSortMode] = useState<'top' | 'newest'>('top');
@@ -132,6 +141,14 @@ export function CommentsDrawer({
     if (!open) {
       setKeyboardOffsetPx(0);
       setViewportMaxHeightPx(null);
+      if (closeAnimTimerRef.current !== null) {
+        window.clearTimeout(closeAnimTimerRef.current);
+        closeAnimTimerRef.current = null;
+      }
+      if (sheetRef.current) {
+        sheetRef.current.style.transition = '';
+        sheetRef.current.style.transform = '';
+      }
       return;
     }
     const vv = window.visualViewport;
@@ -426,6 +443,81 @@ export function CommentsDrawer({
 
   const userInitial = (currentUser?.first_name || 'K').slice(0, 1).toUpperCase();
 
+  function handleSheetTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return;
+    const inList = Boolean(listRef.current && target && listRef.current.contains(target));
+    if (inList && (listRef.current?.scrollTop ?? 0) > 2) return;
+
+    dragStartYRef.current = e.touches[0].clientY;
+    dragStartXRef.current = e.touches[0].clientX;
+    dragStartTimeRef.current = Date.now();
+    dragStartedInListRef.current = inList;
+    draggingDownRef.current = false;
+    dragOffsetRef.current = 0;
+  }
+
+  function handleSheetTouchMove(e: React.TouchEvent<HTMLDivElement>) {
+    if (dragStartYRef.current === null || e.touches.length !== 1) return;
+    const dy = e.touches[0].clientY - dragStartYRef.current;
+    const dx = e.touches[0].clientX - dragStartXRef.current;
+
+    if (!draggingDownRef.current) {
+      if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
+      if (
+        dy > 6 &&
+        Math.abs(dy) > Math.abs(dx) * 1.1 &&
+        (!dragStartedInListRef.current || (listRef.current?.scrollTop ?? 0) <= 2)
+      ) {
+        draggingDownRef.current = true;
+      } else {
+        dragStartYRef.current = null;
+        return;
+      }
+    }
+
+    const offset = Math.max(0, dy);
+    dragOffsetRef.current = offset;
+    if (sheetRef.current) {
+      sheetRef.current.style.transition = 'none';
+      sheetRef.current.style.transform = `translate3d(0, ${Math.round(offset)}px, 0)`;
+    }
+  }
+
+  function handleSheetTouchEnd() {
+    if (dragStartYRef.current === null) return;
+    dragStartYRef.current = null;
+    if (!draggingDownRef.current) return;
+    draggingDownRef.current = false;
+
+    const offset = dragOffsetRef.current;
+    dragOffsetRef.current = 0;
+    const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
+    const velocity = offset / elapsed;
+    const sheet = sheetRef.current;
+
+    if (offset >= 75 || (velocity >= 0.45 && offset >= 28)) {
+      triggerHaptic('light');
+      if (sheet) {
+        sheet.style.transition = 'transform 160ms ease-out';
+        sheet.style.transform = 'translate3d(0, 100%, 0)';
+        if (closeAnimTimerRef.current !== null) {
+          window.clearTimeout(closeAnimTimerRef.current);
+        }
+        closeAnimTimerRef.current = window.setTimeout(() => {
+          closeAnimTimerRef.current = null;
+          onClose();
+        }, 145);
+      } else {
+        onClose();
+      }
+    } else if (sheet) {
+      sheet.style.transition = 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1)';
+      sheet.style.transform = 'translate3d(0, 0, 0)';
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/20"
@@ -435,17 +527,25 @@ export function CommentsDrawer({
       onClick={onClose}
     >
       <div
+        ref={sheetRef}
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={handleSheetTouchStart}
+        onTouchMove={handleSheetTouchMove}
+        onTouchEnd={handleSheetTouchEnd}
+        onTouchCancel={handleSheetTouchEnd}
         style={
           viewportMaxHeightPx
             ? { height: `${viewportMaxHeightPx}px`, maxHeight: `${viewportMaxHeightPx}px` }
             : undefined
         }
-        className="flex h-[68dvh] w-full max-w-md flex-col rounded-t-2xl bg-white text-zinc-900 shadow-2xl transition-[height] duration-150"
+        className="flex h-[68dvh] w-full max-w-md flex-col rounded-t-2xl bg-white text-zinc-900 shadow-2xl transition-[height] duration-150 will-change-transform"
       >
+        {/* Drag handle pill for swipe-down to close */}
+        <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-zinc-300" />
+
         {/* Top Search Bar (only shown if Admin entered search_tag) + X button */}
         <div
-          className={`flex items-center px-4 pt-3 pb-1 ${
+          className={`flex items-center px-4 pt-1.5 pb-1 ${
             searchLabel.trim() ? 'justify-between' : 'justify-end'
           }`}
         >
@@ -491,7 +591,11 @@ export function CommentsDrawer({
         </div>
 
         {/* Comments List */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3 no-scrollbar">
+        <div
+          ref={listRef}
+          style={{ overscrollBehaviorY: 'contain' }}
+          className="flex-1 space-y-4 overflow-y-auto px-4 py-3 no-scrollbar"
+        >
           {loading ? (
             <div className="flex h-40 items-center justify-center">
               <div className="h-6 w-6 animate-spin rounded-full border-2 border-zinc-200 border-t-[#FE2C55]" />
