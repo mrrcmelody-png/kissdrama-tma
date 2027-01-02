@@ -451,6 +451,10 @@ export function adminDeleteEpisode(episodeId: number, adminKey?: string) {
 export function adminUpdateEpisodeFlags(
   episodeId: number,
   flags: {
+    title_km?: string;
+    title_en?: string;
+    caption_km?: string;
+    caption_en?: string;
     show_on_profile?: boolean;
     show_on_discover?: boolean;
     show_ep_label?: boolean;
@@ -463,6 +467,10 @@ export function adminUpdateEpisodeFlags(
   return apiFetch<{
     ok: boolean;
     id: number;
+    title_km: string;
+    title_en: string;
+    caption_km: string;
+    caption_en: string;
     show_on_profile: boolean;
     show_on_discover: boolean;
     show_ep_label: boolean;

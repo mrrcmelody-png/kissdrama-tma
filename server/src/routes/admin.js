@@ -660,12 +660,32 @@ export function createAdminRouter(db, config, store = null) {
     }
     const ep = db
       .prepare(
-        'SELECT id, show_on_profile, show_on_discover, show_ep_label, show_floating_ad, is_pinned, discover_tab FROM episodes WHERE id = ?',
+        'SELECT id, title_en, title_km, caption_en, caption_km, show_on_profile, show_on_discover, show_ep_label, show_floating_ad, is_pinned, discover_tab FROM episodes WHERE id = ?',
       )
       .get(episodeId);
     if (!ep) {
       return res.status(404).json({ error: 'Episode not found' });
     }
+    const nextTitleKm =
+      typeof req.body?.title_km === 'string'
+        ? req.body.title_km.trim().slice(0, 220)
+        : ep.title_km;
+    const nextTitleEn =
+      typeof req.body?.title_en === 'string'
+        ? req.body.title_en.trim().slice(0, 220)
+        : typeof req.body?.title_km === 'string'
+          ? nextTitleKm
+          : ep.title_en;
+    const nextCaptionKm =
+      typeof req.body?.caption_km === 'string'
+        ? req.body.caption_km.trim().slice(0, 600)
+        : ep.caption_km;
+    const nextCaptionEn =
+      typeof req.body?.caption_en === 'string'
+        ? req.body.caption_en.trim().slice(0, 600)
+        : typeof req.body?.caption_km === 'string'
+          ? nextCaptionKm
+          : ep.caption_en;
     const nextProfile =
       typeof req.body?.show_on_profile === 'boolean'
         ? req.body.show_on_profile
@@ -709,12 +729,12 @@ export function createAdminRouter(db, config, store = null) {
     }
     if (rawThumb) {
       db.prepare(
-        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, show_ep_label = ?, show_floating_ad = ?, is_pinned = ?, discover_tab = ?, thumbnail_url = ? WHERE id = ?',
-      ).run(nextProfile, nextDiscover, nextEpLabel, nextFloatingAd, nextPinned, nextDiscoverTab, rawThumb, episodeId);
+        'UPDATE episodes SET title_en = ?, title_km = ?, caption_en = ?, caption_km = ?, show_on_profile = ?, show_on_discover = ?, show_ep_label = ?, show_floating_ad = ?, is_pinned = ?, discover_tab = ?, thumbnail_url = ? WHERE id = ?',
+      ).run(nextTitleEn, nextTitleKm, nextCaptionEn, nextCaptionKm, nextProfile, nextDiscover, nextEpLabel, nextFloatingAd, nextPinned, nextDiscoverTab, rawThumb, episodeId);
     } else {
       db.prepare(
-        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, show_ep_label = ?, show_floating_ad = ?, is_pinned = ?, discover_tab = ? WHERE id = ?',
-      ).run(nextProfile, nextDiscover, nextEpLabel, nextFloatingAd, nextPinned, nextDiscoverTab, episodeId);
+        'UPDATE episodes SET title_en = ?, title_km = ?, caption_en = ?, caption_km = ?, show_on_profile = ?, show_on_discover = ?, show_ep_label = ?, show_floating_ad = ?, is_pinned = ?, discover_tab = ? WHERE id = ?',
+      ).run(nextTitleEn, nextTitleKm, nextCaptionEn, nextCaptionKm, nextProfile, nextDiscover, nextEpLabel, nextFloatingAd, nextPinned, nextDiscoverTab, episodeId);
     }
     if (nextDiscoverTab) {
       const currentProfile = getAdminPublicProfile(db, config);
@@ -732,6 +752,10 @@ export function createAdminRouter(db, config, store = null) {
     return res.json({
       ok: true,
       id: episodeId,
+      title_en: nextTitleEn,
+      title_km: nextTitleKm,
+      caption_en: nextCaptionEn,
+      caption_km: nextCaptionKm,
       show_on_profile: Boolean(nextProfile),
       show_on_discover: Boolean(nextDiscover),
       show_ep_label: Boolean(nextEpLabel),

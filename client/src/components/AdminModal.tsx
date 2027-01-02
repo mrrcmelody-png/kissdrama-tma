@@ -1,4 +1,4 @@
-import { Cloud, Film, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Cloud, Film, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   adminAddEpisode,
@@ -13,7 +13,7 @@ import {
   getDramaDetail,
   uploadFileDirectToR2,
 } from '../lib/api';
-import { isVideoUrl } from '../lib/media';
+import { getFirstImageUrl, isVideoUrl } from '../lib/media';
 import {
   captureVideoThumbnailFromFile,
   captureVideoThumbnailFromUrl,
@@ -61,8 +61,18 @@ export function AdminModal({
   const [notifyUsers, setNotifyUsers] = useState(true);
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [view, setView] = useState<
-    'post' | 'list' | 'newDrama' | 'episodes' | 'profile'
+    'post' | 'manage' | 'list' | 'newDrama' | 'episodes' | 'profile'
   >('post');
+  const [manageEpisodes, setManageEpisodes] = useState<
+    (Episode & { dramaTitle?: string })[]
+  >([]);
+  const [manageFilter, setManageFilter] = useState<'all' | 'web' | 'ad'>('all');
+  const [manageSearch, setManageSearch] = useState('');
+  const [loadingManage, setLoadingManage] = useState(false);
+  const [editingEpId, setEditingEpId] = useState<number | null>(null);
+  const [editTitleKm, setEditTitleKm] = useState('');
+  const [editCaptionKm, setEditCaptionKm] = useState('');
+  const [editFloatingAd, setEditFloatingAd] = useState(false);
 
   // Admin Public Profile
   const [profName, setProfName] = useState('ផួង ស្រីលីន');
@@ -623,12 +633,88 @@ export function AdminModal({
     }
   }
 
+  function patchEpisodeLocally(epId: number, patch: Partial<Episode>) {
+    setEpisodes((prev) =>
+      prev.map((row) => (row.id === epId ? { ...row, ...patch } : row)),
+    );
+    setManageEpisodes((prev) =>
+      prev.map((row) => (row.id === epId ? { ...row, ...patch } : row)),
+    );
+  }
+
+  async function loadManageEpisodes() {
+    setLoadingManage(true);
+    try {
+      const details = await Promise.all(
+        dramas.map((d) =>
+          getDramaDetail(d.id)
+            .then((res) => ({ drama: d, episodes: res.episodes }))
+            .catch(() => ({ drama: d, episodes: [] as Episode[] })),
+        ),
+      );
+      const merged = details
+        .flatMap(({ drama, episodes: eps }) =>
+          eps.map((ep) => ({
+            ...ep,
+            dramaTitle: lang === 'km' ? drama.title_km : drama.title_en,
+          })),
+        )
+        .sort((a, b) => b.id - a.id);
+      setManageEpisodes(merged);
+    } finally {
+      setLoadingManage(false);
+    }
+  }
+
+  function startEditEpisode(ep: Episode) {
+    setEditingEpId(ep.id);
+    setEditTitleKm((ep.title_km || ep.title_en || '').trim());
+    setEditCaptionKm((ep.caption_km || ep.caption_en || '').trim());
+    setEditFloatingAd(Boolean(ep.show_floating_ad));
+  }
+
+  async function handleSaveEpisodeEdit(ep: Episode) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const nextTitle =
+        editTitleKm.trim() || ep.title_km || ep.title_en || `Video #${ep.episode_number}`;
+      const nextCaption = editCaptionKm.trim();
+      await adminUpdateEpisodeFlags(
+        ep.id,
+        {
+          title_km: nextTitle,
+          title_en: nextTitle,
+          caption_km: nextCaption,
+          caption_en: nextCaption,
+          show_floating_ad: editFloatingAd,
+        },
+        adminKey || undefined,
+      );
+      patchEpisodeLocally(ep.id, {
+        title_km: nextTitle,
+        title_en: nextTitle,
+        caption_km: nextCaption,
+        caption_en: nextCaption,
+        show_floating_ad: editFloatingAd,
+      });
+      setEditingEpId(null);
+      setMessage('✅ បានរក្សាទុកការកែសម្រួល និង Floating AD រួចរាល់!');
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to save post');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleDeleteEpisode(epId: number) {
-    if (!selectedDrama) return;
     setBusy(true);
     try {
       await adminDeleteEpisode(epId, adminKey || undefined);
-      await openDramaEpisodes(selectedDrama);
+      setEpisodes((prev) => prev.filter((row) => row.id !== epId));
+      setManageEpisodes((prev) => prev.filter((row) => row.id !== epId));
+      if (editingEpId === epId) setEditingEpId(null);
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Delete failed');
@@ -638,7 +724,6 @@ export function AdminModal({
   }
 
   async function handleToggleProfileVisibility(ep: Episode) {
-    if (!selectedDrama) return;
     const nextVal = ep.show_on_profile === false;
     setBusy(true);
     try {
@@ -647,11 +732,7 @@ export function AdminModal({
         { show_on_profile: nextVal },
         adminKey || undefined,
       );
-      setEpisodes((prev) =>
-        prev.map((row) =>
-          row.id === ep.id ? { ...row, show_on_profile: nextVal } : row,
-        ),
-      );
+      patchEpisodeLocally(ep.id, { show_on_profile: nextVal });
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update');
@@ -661,7 +742,6 @@ export function AdminModal({
   }
 
   async function handleToggleDiscoverVisibility(ep: Episode) {
-    if (!selectedDrama) return;
     const nextVal = ep.show_on_discover === false;
     setBusy(true);
     try {
@@ -670,11 +750,7 @@ export function AdminModal({
         { show_on_discover: nextVal },
         adminKey || undefined,
       );
-      setEpisodes((prev) =>
-        prev.map((row) =>
-          row.id === ep.id ? { ...row, show_on_discover: nextVal } : row,
-        ),
-      );
+      patchEpisodeLocally(ep.id, { show_on_discover: nextVal });
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update');
@@ -724,7 +800,6 @@ export function AdminModal({
   }
 
   async function handleToggleEpLabel(ep: Episode) {
-    if (!selectedDrama) return;
     const nextVal = ep.show_ep_label === false;
     setBusy(true);
     try {
@@ -733,11 +808,7 @@ export function AdminModal({
         { show_ep_label: nextVal },
         adminKey || undefined,
       );
-      setEpisodes((prev) =>
-        prev.map((row) =>
-          row.id === ep.id ? { ...row, show_ep_label: nextVal } : row,
-        ),
-      );
+      patchEpisodeLocally(ep.id, { show_ep_label: nextVal });
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update');
@@ -747,7 +818,6 @@ export function AdminModal({
   }
 
   async function handleToggleFloatingAd(ep: Episode) {
-    if (!selectedDrama) return;
     const nextVal = !ep.show_floating_ad;
     setBusy(true);
     try {
@@ -756,11 +826,8 @@ export function AdminModal({
         { show_floating_ad: nextVal },
         adminKey || undefined,
       );
-      setEpisodes((prev) =>
-        prev.map((row) =>
-          row.id === ep.id ? { ...row, show_floating_ad: nextVal } : row,
-        ),
-      );
+      patchEpisodeLocally(ep.id, { show_floating_ad: nextVal });
+      if (editingEpId === ep.id) setEditFloatingAd(nextVal);
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update');
@@ -770,7 +837,6 @@ export function AdminModal({
   }
 
   async function handleTogglePin(ep: Episode) {
-    if (!selectedDrama) return;
     const nextPin = !ep.is_pinned;
     setBusy(true);
     try {
@@ -779,17 +845,178 @@ export function AdminModal({
         { is_pinned: nextPin },
         adminKey || undefined,
       );
-      setEpisodes((prev) =>
-        prev.map((row) =>
-          row.id === ep.id ? { ...row, is_pinned: nextPin } : row,
-        ),
-      );
+      patchEpisodeLocally(ep.id, { is_pinned: nextPin });
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update pin');
     } finally {
       setBusy(false);
     }
+  }
+
+  function renderEpisodeRowCard(ep: Episode & { dramaTitle?: string }) {
+    const thumb = getFirstImageUrl(ep) || '/posters/admin-avatar.jpg';
+    const isEditing = editingEpId === ep.id;
+    return (
+      <div
+        key={ep.id}
+        className="space-y-2 rounded-2xl bg-[#16161a] p-2.5 ring-1 ring-white/10"
+      >
+        <div className="flex items-center gap-2.5">
+          <img
+            src={thumb}
+            alt=""
+            className="h-14 w-10 shrink-0 rounded-lg bg-black object-cover"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-bold text-white">
+              {ep.show_ep_label !== false ? `EP ${ep.episode_number}: ` : ''}
+              {(lang === 'km' ? ep.title_km : ep.title_en) ||
+                `Video #${ep.episode_number}`}
+            </p>
+            <p className="truncate text-[10px] text-white/55">
+              {ep.source_domain ? `🌐 ${ep.source_domain} • ` : ''}
+              {ep.photo_urls && ep.photo_urls.length > 0
+                ? `PHOTO (${ep.photo_urls.length})`
+                : ep.stream_type.toUpperCase()}
+              {ep.dramaTitle ? ` • ${ep.dramaTitle}` : ''} •{' '}
+              {ep.real_views_count ?? 0} real views
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleToggleFloatingAd(ep)}
+            className={`shrink-0 rounded-full px-2.5 py-1.5 text-[10.5px] font-black transition-colors ${
+              ep.show_floating_ad
+                ? 'bg-[#2AABEE] text-white shadow'
+                : 'bg-white/10 text-white/65 hover:text-white'
+            }`}
+          >
+            {ep.show_floating_ad ? '📢 AD: បើក' : '+ Floating AD'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              isEditing ? setEditingEpId(null) : startEditEpisode(ep)
+            }
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs transition-colors ${
+              isEditing
+                ? 'bg-white text-black'
+                : 'bg-white/10 text-white/80 hover:bg-white/20'
+            }`}
+            aria-label="Edit post"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleToggleEpLabel(ep)}
+            className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+              ep.show_ep_label !== false
+                ? 'bg-white/20 text-white ring-1 ring-white/40'
+                : 'bg-white/5 text-white/45'
+            }`}
+          >
+            {ep.show_ep_label !== false ? '✓ EP' : '+ EP'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleTogglePin(ep)}
+            className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+              ep.is_pinned
+                ? 'bg-[#FE2C55]/25 text-[#FE2C55] ring-1 ring-[#FE2C55]/50'
+                : 'bg-white/10 text-white/55'
+            }`}
+          >
+            {ep.is_pinned ? '📌 Pinned' : 'Pin'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleToggleDiscoverVisibility(ep)}
+            className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+              ep.show_on_discover !== false
+                ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40'
+                : 'bg-white/10 text-white/55'
+            }`}
+          >
+            {ep.show_on_discover !== false ? '✓ រកមើល' : '+ រកមើល'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleToggleProfileVisibility(ep)}
+            className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition-colors ${
+              ep.show_on_profile !== false
+                ? 'bg-[#20D5EC]/20 text-[#20D5EC] ring-1 ring-[#20D5EC]/40'
+                : 'bg-white/10 text-white/55'
+            }`}
+          >
+            {ep.show_on_profile !== false ? '✓ Profile' : '+ Add to profile'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => handleDeleteEpisode(ep.id)}
+            className="ml-auto rounded-full bg-white/5 p-1.5 text-white/50 hover:text-[#E52E2E]"
+            aria-label="Delete episode"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {isEditing && (
+          <div className="space-y-2 rounded-xl border border-white/15 bg-black/70 p-2.5">
+            <input
+              value={editTitleKm}
+              onChange={(e) => setEditTitleKm(e.target.value)}
+              placeholder="ចំណងជើង..."
+              className="w-full rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#2AABEE]"
+            />
+            <textarea
+              rows={2}
+              value={editCaptionKm}
+              onChange={(e) => setEditCaptionKm(e.target.value)}
+              placeholder="Caption / សារខ្លី..."
+              className="w-full rounded-lg border border-white/15 bg-black px-2.5 py-1.5 text-xs text-white outline-none focus:border-[#2AABEE]"
+            />
+            <label className="flex items-center gap-2 text-xs font-bold text-[#38BDF8]">
+              <input
+                type="checkbox"
+                checked={editFloatingAd}
+                onChange={(e) => setEditFloatingAd(e.target.checked)}
+                className="accent-[#2AABEE]"
+              />
+              <span>📢 លោត Floating AD (Telegram ឆាតលើវីដេអូ/រូបភាព)</span>
+            </label>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingEpId(null)}
+                className="rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white/75"
+              >
+                បោះបង់
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleSaveEpisodeEdit(ep)}
+                className="rounded-lg bg-[#2AABEE] px-3.5 py-1.5 text-[11px] font-black text-white disabled:opacity-50"
+              >
+                💾 រក្សាទុក
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -848,6 +1075,21 @@ export function AdminModal({
                 }`}
               >
                 🎬 ផុសថ្មី
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setView('manage');
+                  setMessage(null);
+                  loadManageEpisodes();
+                }}
+                className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-extrabold transition-colors ${
+                  view === 'manage'
+                    ? 'bg-[#2AABEE] text-white'
+                    : 'bg-white/10 text-white'
+                }`}
+              >
+                📋 កែផុស (AD)
               </button>
               <button
                 type="button"
@@ -1131,6 +1373,76 @@ export function AdminModal({
                   Save Admin Profile
                 </button>
               </form>
+            )}
+
+            {view === 'manage' && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setManageFilter('all')}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${
+                      manageFilter === 'all'
+                        ? 'bg-white text-black'
+                        : 'bg-white/10 text-white/75'
+                    }`}
+                  >
+                    ទាំងអស់ ({manageEpisodes.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManageFilter('web')}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${
+                      manageFilter === 'web'
+                        ? 'bg-[#25F4EE] text-black'
+                        : 'bg-white/10 text-white/75'
+                    }`}
+                  >
+                    🌐 Link វេបសាយ ({manageEpisodes.filter((e) => Boolean(e.source_domain)).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManageFilter('ad')}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${
+                      manageFilter === 'ad'
+                        ? 'bg-[#2AABEE] text-white'
+                        : 'bg-white/10 text-white/75'
+                    }`}
+                  >
+                    📢 មាន AD ({manageEpisodes.filter((e) => Boolean(e.show_floating_ad)).length})
+                  </button>
+                </div>
+
+                <input
+                  value={manageSearch}
+                  onChange={(e) => setManageSearch(e.target.value)}
+                  placeholder="ស្វែងរកតាមចំណងជើង ឬឈ្មោះវេបសាយ (ឧ. erome.com)..."
+                  className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#2AABEE]"
+                />
+
+                {loadingManage ? (
+                  <p className="py-8 text-center text-xs text-white/60">
+                    កំពុងទាញបញ្ជីផុសទាំងអស់...
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {manageEpisodes
+                      .filter((ep) => {
+                        if (manageFilter === 'web' && !ep.source_domain) return false;
+                        if (manageFilter === 'ad' && !ep.show_floating_ad) return false;
+                        const q = manageSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          (ep.title_km || '').toLowerCase().includes(q) ||
+                          (ep.title_en || '').toLowerCase().includes(q) ||
+                          (ep.source_domain || '').toLowerCase().includes(q) ||
+                          (ep.dramaTitle || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map((ep) => renderEpisodeRowCard(ep))}
+                  </div>
+                )}
+              </div>
             )}
 
             {view === 'list' && (
@@ -1765,96 +2077,9 @@ export function AdminModal({
                 </form>
 
                 <div className="space-y-2">
-                  {episodes.map((ep) => (
-                    <div
-                      key={ep.id}
-                      className="flex items-center justify-between rounded-xl bg-white/5 px-3 py-2"
-                    >
-                      <div className="min-w-0 flex-1 pr-2">
-                        <p className="truncate text-xs font-bold text-white">
-                          {ep.show_ep_label !== false ? `EP ${ep.episode_number}: ` : ''}
-                          {(lang === 'km' ? ep.title_km : ep.title_en) ||
-                            `Video #${ep.episode_number}`}
-                        </p>
-                        <p className="truncate text-[10px] text-white/50">
-                          {ep.stream_type.toUpperCase()}
-                          {ep.discover_tab ? ` • Tab: ${ep.discover_tab}` : ''} •{' '}
-                          {ep.real_views_count ?? 0} real views • {ep.video_url}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleToggleEpLabel(ep)}
-                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
-                            ep.show_ep_label !== false
-                              ? 'bg-white/20 text-white ring-1 ring-white/40'
-                              : 'bg-white/5 text-white/45'
-                          }`}
-                        >
-                          {ep.show_ep_label !== false ? '✓ EP' : '+ EP'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleToggleFloatingAd(ep)}
-                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
-                            ep.show_floating_ad
-                              ? 'bg-[#2AABEE]/25 text-[#38BDF8] ring-1 ring-[#2AABEE]/60'
-                              : 'bg-white/5 text-white/45'
-                          }`}
-                        >
-                          {ep.show_floating_ad ? '📢 AD' : '+ AD'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleTogglePin(ep)}
-                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
-                            ep.is_pinned
-                              ? 'bg-[#FE2C55]/25 text-[#FE2C55] ring-1 ring-[#FE2C55]/50'
-                              : 'bg-white/10 text-white/55'
-                          }`}
-                        >
-                          {ep.is_pinned ? '📌 Pinned' : 'Pin'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleToggleDiscoverVisibility(ep)}
-                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
-                            ep.show_on_discover !== false
-                              ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/40'
-                              : 'bg-white/10 text-white/55'
-                          }`}
-                        >
-                          {ep.show_on_discover !== false ? '✓ រកមើល' : '+ រកមើល'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleToggleProfileVisibility(ep)}
-                          className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition-colors ${
-                            ep.show_on_profile !== false
-                              ? 'bg-[#20D5EC]/20 text-[#20D5EC] ring-1 ring-[#20D5EC]/40'
-                              : 'bg-white/10 text-white/55'
-                          }`}
-                        >
-                          {ep.show_on_profile !== false ? '✓ Profile' : '+ Add to profile'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => handleDeleteEpisode(ep.id)}
-                          className="text-white/50 hover:text-[#E52E2E]"
-                          aria-label="Delete episode"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                  {[...episodes]
+                    .sort((a, b) => b.id - a.id)
+                    .map((ep) => renderEpisodeRowCard(ep))}
                 </div>
               </div>
             )}
