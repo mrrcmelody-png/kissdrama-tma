@@ -419,6 +419,7 @@ export function adminAddEpisode(
     show_on_discover?: boolean;
     show_ep_label?: boolean;
     is_pinned?: boolean;
+    show_floating_ad?: boolean;
     discover_tab?: string;
     search_tag?: string;
     author_name?: string;
@@ -454,6 +455,7 @@ export function adminUpdateEpisodeFlags(
     show_on_discover?: boolean;
     show_ep_label?: boolean;
     is_pinned?: boolean;
+    show_floating_ad?: boolean;
     discover_tab?: string;
   },
   adminKey?: string,
@@ -465,6 +467,7 @@ export function adminUpdateEpisodeFlags(
     show_on_discover: boolean;
     show_ep_label: boolean;
     is_pinned: boolean;
+    show_floating_ad: boolean;
     discover_tab: string;
   }>(`/api/admin/episodes/${episodeId}`, {
     method: 'PATCH',

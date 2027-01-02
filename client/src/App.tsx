@@ -663,6 +663,7 @@ export function App() {
               loading={feedLoading}
               isAdmin={isAdmin}
               currentUser={user}
+              adminProfile={adminProfile}
               resumeTimeSec={resumeTimeSec}
               onRefreshFeed={handleRefreshFeed}
               onChangeIndex={(idx) => {

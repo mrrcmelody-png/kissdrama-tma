@@ -114,6 +114,7 @@ export function createEpisodesRouter(
           row.show_on_discover === undefined ? true : Boolean(row.show_on_discover),
         show_ep_label:
           row.show_ep_label === undefined ? true : Boolean(row.show_ep_label),
+        show_floating_ad: Boolean(row.show_floating_ad),
         is_pinned: Boolean(row.is_pinned),
         discover_tab: row.discover_tab || '',
         search_tag: row.search_tag || '',

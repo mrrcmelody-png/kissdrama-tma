@@ -110,6 +110,7 @@ export function AdminModal({
   const [epShowOnProfile, setEpShowOnProfile] = useState(true);
   const [epShowOnDiscover, setEpShowOnDiscover] = useState(true);
   const [epIsPinned, setEpIsPinned] = useState(false);
+  const [epShowFloatingAd, setEpShowFloatingAd] = useState(false);
   const [epDiscoverTab, setEpDiscoverTab] = useState('');
   const [epSearchTag, setEpSearchTag] = useState('');
   const [epAuthorName, setEpAuthorName] = useState('');
@@ -359,6 +360,7 @@ export function AdminModal({
           show_on_discover: epShowOnDiscover,
           show_ep_label: parsedEpNum !== undefined ? epShowEpLabel : false,
           is_pinned: epIsPinned,
+          show_floating_ad: epShowFloatingAd,
           discover_tab: epDiscoverTab.trim(),
           search_tag: epSearchTag.trim(),
           author_name: epAuthorName.trim(),
@@ -380,6 +382,7 @@ export function AdminModal({
       }
       setEpNumInput('');
       setEpShowEpLabel(false);
+      setEpShowFloatingAd(false);
       setEpTitleKm('');
       setEpTitleEn('');
       setEpCaption('');
@@ -733,6 +736,29 @@ export function AdminModal({
       setEpisodes((prev) =>
         prev.map((row) =>
           row.id === ep.id ? { ...row, show_ep_label: nextVal } : row,
+        ),
+      );
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to update');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleFloatingAd(ep: Episode) {
+    if (!selectedDrama) return;
+    const nextVal = !ep.show_floating_ad;
+    setBusy(true);
+    try {
+      await adminUpdateEpisodeFlags(
+        ep.id,
+        { show_floating_ad: nextVal },
+        adminKey || undefined,
+      );
+      setEpisodes((prev) =>
+        prev.map((row) =>
+          row.id === ep.id ? { ...row, show_floating_ad: nextVal } : row,
         ),
       );
       onChanged();
@@ -1698,6 +1724,15 @@ export function AdminModal({
                       />
                       <span>📌 Pin (1M-3M Views)</span>
                     </label>
+                    <label className="flex items-center gap-2 text-xs font-semibold text-[#2AABEE]">
+                      <input
+                        type="checkbox"
+                        checked={epShowFloatingAd}
+                        onChange={(e) => setEpShowFloatingAd(e.target.checked)}
+                        className="accent-[#2AABEE]"
+                      />
+                      <span>📢 លោត Floating AD (Telegram ឆាតលើវីដេអូ)</span>
+                    </label>
                     <label className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
                       <input
                         type="checkbox"
@@ -1750,6 +1785,18 @@ export function AdminModal({
                           }`}
                         >
                           {ep.show_ep_label !== false ? '✓ EP' : '+ EP'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleToggleFloatingAd(ep)}
+                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+                            ep.show_floating_ad
+                              ? 'bg-[#2AABEE]/25 text-[#38BDF8] ring-1 ring-[#2AABEE]/60'
+                              : 'bg-white/5 text-white/45'
+                          }`}
+                        >
+                          {ep.show_floating_ad ? '📢 AD' : '+ AD'}
                         </button>
                         <button
                           type="button"

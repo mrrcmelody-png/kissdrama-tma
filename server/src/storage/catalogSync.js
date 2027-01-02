@@ -154,9 +154,9 @@ export function importCatalogSnapshot(db, snapshot) {
   const insertEpisode = db.prepare(`
     INSERT OR IGNORE INTO episodes (
       id, drama_id, episode_number, title_en, title_km,
-      caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag, author_name, author_photo_url, source_domain, audio_url,
+      caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, show_floating_ad, is_pinned, discover_tab, search_tag, author_name, author_photo_url, source_domain, audio_url,
       thumbnail_url, duration_sec, likes_count, views_count, real_views_count, comments_count, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertComment = db.prepare(`
@@ -267,6 +267,7 @@ export function importCatalogSnapshot(db, snapshot) {
         ep.show_on_profile === 0 || ep.show_on_profile === false ? 0 : 1,
         ep.show_on_discover === 0 || ep.show_on_discover === false ? 0 : 1,
         ep.show_ep_label === 0 || ep.show_ep_label === false ? 0 : 1,
+        ep.show_floating_ad ? 1 : 0,
         ep.is_pinned ? 1 : 0,
         ep.discover_tab || '',
         ep.search_tag || '',

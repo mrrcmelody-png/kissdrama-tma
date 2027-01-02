@@ -16,7 +16,8 @@ import {
   t,
 } from '../lib/i18n';
 import { getFirstImageUrl, isVideoUrl } from '../lib/media';
-import type { FeedItem, Lang } from '../types';
+import type { AdminProfile, FeedItem, Lang, User } from '../types';
+import { FloatingTelegramAd } from './FloatingTelegramAd';
 
 interface VideoSlideProps {
   item: FeedItem;
@@ -27,6 +28,8 @@ interface VideoSlideProps {
   shouldLoad: boolean;
   miniStage?: boolean;
   isAdmin?: boolean;
+  currentUser?: User | null;
+  adminProfile?: AdminProfile | null;
   playbackRate: number;
   autoPlayNext: boolean;
   initialTimeSec?: number;
@@ -50,6 +53,8 @@ export const VideoSlide = memo(function VideoSlide({
   isPrev = false,
   shouldLoad,
   miniStage = false,
+  currentUser,
+  adminProfile,
   playbackRate,
   autoPlayNext,
   initialTimeSec = 0,
@@ -980,6 +985,20 @@ export const VideoSlide = memo(function VideoSlide({
           miniStage ? 'pointer-events-none opacity-0' : ''
         }`}
       >
+        {Boolean(item.show_floating_ad) && isActive && !miniStage && (
+          <FloatingTelegramAd
+            compact
+            adminName={adminProfile?.name || 'ផួង ស្រីលីន'}
+            adminPhotoUrl={adminProfile?.photo_url || '/posters/admin-avatar.jpg'}
+            chatUrl={
+              adminProfile?.chat_url ||
+              `https://t.me/${(adminProfile?.username || 'EE_LinFaa').replace(/^@/, '')}`
+            }
+            chatCta={adminProfile?.chat_cta}
+            viewerUser={currentUser}
+            lang={lang}
+          />
+        )}
         {isPhotoPost && photos.length > 1 && (
           <div className="mb-2 flex justify-center">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1">

@@ -175,6 +175,7 @@ export function createDramasRouter(db, requireAuth, store = null) {
             ep.show_on_discover === undefined ? true : Boolean(ep.show_on_discover),
           show_ep_label:
             ep.show_ep_label === undefined ? true : Boolean(ep.show_ep_label),
+          show_floating_ad: Boolean(ep.show_floating_ad),
           is_pinned: Boolean(ep.is_pinned),
           discover_tab: ep.discover_tab || '',
           search_tag: ep.search_tag || '',

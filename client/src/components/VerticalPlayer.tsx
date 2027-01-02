@@ -4,7 +4,7 @@ import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api'
 import { t } from '../lib/i18n';
 import { triggerHaptic } from '../lib/telegram';
 import { markEpisodeWatched } from '../lib/watched';
-import type { Drama, Episode, FeedItem, Lang, User } from '../types';
+import type { AdminProfile, Drama, Episode, FeedItem, Lang, User } from '../types';
 import { CommentsDrawer, prefetchEpisodeComments } from './CommentsDrawer';
 import { EpisodeDrawer } from './EpisodeDrawer';
 import { VideoSlide } from './VideoSlide';
@@ -19,6 +19,7 @@ interface VerticalPlayerProps {
   loading: boolean;
   isAdmin?: boolean;
   currentUser: User | null;
+  adminProfile?: AdminProfile | null;
   resumeTimeSec?: number;
   onChangeIndex: (nextIndex: number) => void;
   onToggleLike: (item: FeedItem, forceLike?: boolean) => void;
@@ -41,6 +42,7 @@ export function VerticalPlayer({
   loading,
   isAdmin = false,
   currentUser,
+  adminProfile,
   resumeTimeSec = 0,
   onChangeIndex,
   onToggleLike,
@@ -541,6 +543,8 @@ export function VerticalPlayer({
                     shouldLoad={shouldRenderSlide}
                     miniStage={isActive && commentsEpisodeId !== null}
                     isAdmin={isAdmin}
+                    currentUser={currentUser}
+                    adminProfile={adminProfile}
                     playbackRate={PLAYBACK_SPEEDS[speedIdx]}
                     autoPlayNext={autoPlayNext}
                     initialTimeSec={isActive ? resumeTimeSec : 0}
