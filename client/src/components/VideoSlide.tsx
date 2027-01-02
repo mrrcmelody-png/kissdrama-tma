@@ -112,6 +112,7 @@ export const VideoSlide = memo(function VideoSlide({
   const tapTimerRef = useRef<number | null>(null);
   const bufferingTimerRef = useRef<number | null>(null);
   const lastTapRef = useRef<number>(0);
+  const lastUnlockAtRef = useRef<number>(0);
   const lastSavedSecRef = useRef<number>(0);
   const appliedInitialSeekRef = useRef<boolean>(false);
   const isActiveRef = useRef<boolean>(isActive);
@@ -321,6 +322,7 @@ export const VideoSlide = memo(function VideoSlide({
               const v = videoRef.current;
               if (cancelled || !v || !isActiveRef.current) return;
               unlockGlobalAudioContext();
+              lastUnlockAtRef.current = Date.now();
               v.muted = false;
               v.volume = 1;
               const p = v.play();
@@ -329,6 +331,7 @@ export const VideoSlide = memo(function VideoSlide({
                   window.setTimeout(() => {
                     if (cancelled || !videoRef.current) return;
                     if (!videoRef.current.muted && !videoRef.current.paused) {
+                      lastUnlockAtRef.current = Date.now();
                       setAutoplayMuted(false);
                       setPaused(false);
                       removeUnlockListener?.();
@@ -394,11 +397,14 @@ export const VideoSlide = memo(function VideoSlide({
         const tryUnlock = () => {
           const a = audioRef.current;
           if (cancelled || !a || currentSlideIsVideo || !isActiveRef.current) return;
+          unlockGlobalAudioContext();
+          lastUnlockAtRef.current = Date.now();
           a.muted = false;
           const p = a.play();
           if (p && typeof p.then === 'function') {
             p.then(() => {
               if (!cancelled) {
+                lastUnlockAtRef.current = Date.now();
                 setAutoplayMuted(false);
                 removeUnlockListener?.();
                 removeUnlockListener = null;
@@ -432,7 +438,14 @@ export const VideoSlide = memo(function VideoSlide({
   }
 
   function togglePlay() {
+    const justUnlockedAudio = Date.now() - lastUnlockAtRef.current < 1000;
+
     if (isPhotoPost && currentSlideIsVideo) {
+      if (autoplayMuted || justUnlockedAudio) {
+        setAutoplayMuted(false);
+        setPaused(false);
+        return;
+      }
       const nextPaused = !paused;
       setPaused(nextPaused);
       flashState(nextPaused);
@@ -442,12 +455,13 @@ export const VideoSlide = memo(function VideoSlide({
     if (bgAudioUrl) {
       const audio = audioRef.current;
       if (!audio) return;
-      if (audio.paused || audio.muted || autoplayMuted) {
+      if (audio.paused || audio.muted || autoplayMuted || justUnlockedAudio) {
+        const wasPaused = audio.paused;
         audio.muted = false;
         audio.play().catch(() => {});
         setAutoplayMuted(false);
         setPaused(false);
-        if (audio.paused) flashState(false);
+        if (wasPaused) flashState(false);
       } else {
         audio.pause();
         setPaused(true);
@@ -458,7 +472,7 @@ export const VideoSlide = memo(function VideoSlide({
 
     const video = videoRef.current;
     if (!video) return;
-    if (video.muted && !video.paused) {
+    if ((video.muted || autoplayMuted || justUnlockedAudio) && !video.paused) {
       video.muted = false;
       video.volume = 1;
       video.play().catch(() => {});
