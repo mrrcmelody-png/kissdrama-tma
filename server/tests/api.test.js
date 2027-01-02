@@ -1024,3 +1024,48 @@ test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gall
     'https://cdn.example.com/clip3.mp4',
   ]);
 });
+
+test('Facebook social share preview routes return Open Graph title, description, and raster image', async () => {
+  const db = initDatabase(':memory:');
+  seedDatabase(db);
+  db.prepare(`
+    UPDATE episodes
+    SET title_km = 'ឈុតក្តៅសាច់ពិសេស', caption_km = 'ចុចមើលឥឡូវនេះ ❤️', thumbnail_url = 'https://cdn.example.com/fb-cover.jpg'
+    WHERE drama_id = 1 AND episode_number = 1
+  `).run();
+
+  const app = createApp(db, {
+    nodeEnv: 'test',
+    isProd: false,
+    botToken: TEST_BOT_TOKEN,
+    authSecret: TEST_AUTH_SECRET,
+    webAppUrl: 'https://kissdrama-tma.onrender.com',
+    adminTelegramIds: [],
+    adminKey: '',
+    allowDevAuth: true,
+    rateLimitMax: 200,
+    authRateLimitMax: 100,
+    adminRateLimitMax: 100,
+    clientDistDir: '',
+    r2: { enabled: false },
+  });
+
+  const server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const res = await fetch(`${baseUrl}/s/1/1`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('property="og:title" content="ឈុតក្តៅសាច់ពិសេស"'));
+    assert.ok(html.includes('property="og:image" content="https://cdn.example.com/fb-cover.jpg"'));
+    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
+    assert.ok(!html.includes('.svg"'));
+  } finally {
+    app.locals.store?.stop();
+    await new Promise((r) => server.close(r));
+    db.close();
+  }
+});

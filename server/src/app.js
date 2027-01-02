@@ -10,6 +10,11 @@ import { createAuthRouter } from './routes/auth.js';
 import { createBotWebhookRouter } from './routes/botWebhook.js';
 import { createDramasRouter } from './routes/dramas.js';
 import { createEpisodesRouter } from './routes/episodes.js';
+import {
+  injectOgTagsIntoHtml,
+  renderShareLandingHtml,
+  resolveShareMeta,
+} from './shareMeta.js';
 import { syncCatalogToR2 } from './storage/catalogSync.js';
 
 export function createApp(db, config) {
@@ -87,8 +92,26 @@ export function createApp(db, config) {
   app.use('/api/episodes', createEpisodesRouter(db, requireAuth, store, config));
   app.use('/api/admin', adminLimiter, createAdminRouter(db, config, store));
 
+  // Social Share Preview pages for Facebook / Telegram / WhatsApp / Messenger crawlers
+  app.get(['/s', '/s/:dramaId', '/s/:dramaId/:ep'], (req, res) => {
+    const dramaId = req.params.dramaId ?? req.query.drama ?? null;
+    const epNum = req.params.ep ?? req.query.ep ?? null;
+    const meta = resolveShareMeta(req, db, config, {
+      dramaId,
+      episodeNumber: epNum,
+      sharePath: req.originalUrl,
+    });
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(renderShareLandingHtml(meta));
+  });
+
   // Serve built client static files with long-lived CDN/browser cache headers
   if (config.clientDistDir && fs.existsSync(config.clientDistDir)) {
+    const indexHtmlPath = path.join(config.clientDistDir, 'index.html');
+    const cachedIndexHtml = fs.existsSync(indexHtmlPath)
+      ? fs.readFileSync(indexHtmlPath, 'utf8')
+      : null;
+
     app.use(
       '/assets',
       express.static(path.join(config.clientDistDir, 'assets'), {
@@ -104,6 +127,7 @@ export function createApp(db, config) {
     );
     app.use(
       express.static(config.clientDistDir, {
+        index: false,
         maxAge: '1h',
         setHeaders(res, filePath) {
           if (filePath.endsWith('.html')) {
@@ -115,7 +139,14 @@ export function createApp(db, config) {
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) return next();
       res.setHeader('Cache-Control', 'no-cache');
-      return res.sendFile(path.join(config.clientDistDir, 'index.html'));
+      if (cachedIndexHtml) {
+        const meta = resolveShareMeta(req, db, config, {
+          dramaId: req.query.drama ?? null,
+          episodeNumber: req.query.ep ?? null,
+        });
+        return res.type('html').send(injectOgTagsIntoHtml(cachedIndexHtml, meta));
+      }
+      return res.sendFile(indexHtmlPath);
     });
   }
 

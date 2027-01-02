@@ -30,10 +30,15 @@ export function ShareSheet({
 }: ShareSheetProps) {
   const strings = t(lang);
   const [copied, setCopied] = useState(false);
+  const [copiedFb, setCopiedFb] = useState(false);
 
   if (!open || dramaId === null) return null;
 
   const shareUrl = buildMiniAppShareUrl(miniAppLinkBase, dramaId, episodeNumber);
+  const fbShareUrl =
+    dramaId > 0
+      ? `${window.location.origin}/s/${dramaId}/${episodeNumber}`
+      : `${window.location.origin}/s`;
   const catchyHeading =
     lang === 'km'
       ? 'ផ្ញើជូនមិត្តភក្តិចូលមើលជាមួយគ្នា ❤️🔥'
@@ -49,6 +54,15 @@ export function ShareSheet({
       triggerHaptic('success');
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  async function handleCopyFacebookUrl() {
+    const ok = await copyTextToClipboard(fbShareUrl);
+    if (ok) {
+      triggerHaptic('success');
+      setCopiedFb(true);
+      window.setTimeout(() => setCopiedFb(false), 2000);
     }
   }
 
@@ -78,7 +92,7 @@ export function ShareSheet({
   function handleFacebookShare() {
     triggerHaptic('light');
     openExternalShareUrl(
-      `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`,
+      `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(fbShareUrl)}`,
     );
   }
 
@@ -143,6 +157,37 @@ export function ShareSheet({
               <>
                 <Copy className="h-3 w-3" />
                 {strings.copyLink}
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Copyable Facebook Preview Link Pill (shows Image + Title on Facebook) */}
+        <div className="mb-5 flex items-center gap-2 rounded-2xl border border-[#1877F2]/35 bg-[#1877F2]/10 px-3 py-2">
+          <span className="shrink-0 rounded-md bg-[#1877F2] px-1.5 py-0.5 text-[10px] font-black text-white">
+            FB
+          </span>
+          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-white/85">
+            {fbShareUrl}
+          </span>
+          <button
+            type="button"
+            onClick={handleCopyFacebookUrl}
+            className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition-colors ${
+              copiedFb
+                ? 'bg-emerald-500 text-white'
+                : 'bg-[#1877F2] text-white active:scale-95'
+            }`}
+          >
+            {copiedFb ? (
+              <>
+                <Check className="h-3 w-3" />
+                {strings.copiedLink}
+              </>
+            ) : (
+              <>
+                <Copy className="h-3 w-3" />
+                Copy FB
               </>
             )}
           </button>
