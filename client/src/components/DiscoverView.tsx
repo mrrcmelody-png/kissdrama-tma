@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { formatCount, t } from '../lib/i18n';
+import { formatCount, getDisplayEpisodeLikes, t } from '../lib/i18n';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
 import {
   getCachedVideoThumb,
@@ -463,7 +463,7 @@ export function DiscoverView({
                     </div>
                     <span className="inline-flex shrink-0 items-center gap-1 font-medium text-neutral-600">
                       <Heart className="h-3 w-3" />
-                      <span>{formatCount(item.likes_count)}</span>
+                      <span>{formatCount(getDisplayEpisodeLikes(item))}</span>
                     </span>
                   </div>
                 </button>

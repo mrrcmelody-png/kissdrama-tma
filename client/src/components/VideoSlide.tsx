@@ -8,7 +8,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
+import {
+  formatCount,
+  getDisplayEpisodeComments,
+  getDisplayEpisodeLikes,
+  getDisplayEpisodeShares,
+  t,
+} from '../lib/i18n';
 import type { FeedItem, Lang } from '../types';
 
 interface VideoSlideProps {
@@ -39,7 +45,6 @@ export const VideoSlide = memo(function VideoSlide({
   isActive,
   isNext = false,
   shouldLoad,
-  isAdmin = false,
   playbackRate,
   autoPlayNext,
   initialTimeSec = 0,
@@ -687,7 +692,7 @@ export const VideoSlide = memo(function VideoSlide({
             <path d="M18 32.2c-.5 0-1-.2-1.4-.5C11 26.8 4 21 4 13.5 4 8.7 7.8 5 12.4 5c2.5 0 4.5 1.2 5.6 2.8C19.1 6.2 21.1 5 23.6 5 28.2 5 32 8.7 32 13.5c0 7.5-7 13.3-12.6 18.2-.4.3-.9.5-1.4.5Z" />
           </svg>
           <span className="text-[12px] font-bold tracking-tight text-white">
-            {formatCount(item.likes_count)}
+            {formatCount(getDisplayEpisodeLikes(item))}
           </span>
         </button>
 
@@ -710,7 +715,7 @@ export const VideoSlide = memo(function VideoSlide({
             <circle cx="23.8" cy="16.8" r="1.9" fill="#18181b" />
           </svg>
           <span className="text-[12px] font-bold tracking-tight text-white">
-            {formatCount(item.comments_count ?? 0)}
+            {formatCount(getDisplayEpisodeComments(item))}
           </span>
         </button>
 
@@ -748,7 +753,7 @@ export const VideoSlide = memo(function VideoSlide({
             <path d="M21.2 6.8c-.7-.6-1.7-.1-1.7.8v5.1C11.4 13.4 6.2 18.8 5 27.4c-.1.9 1 1.4 1.6.7 3.2-3.8 7.5-5.5 12.9-5.6v5c0 .9 1 1.4 1.7.8l10.6-9.6c.5-.4.5-1.2 0-1.6L21.2 6.8Z" />
           </svg>
           <span className="text-[12px] font-bold tracking-tight text-white">
-            {formatCount(getDisplayEpisodeViews(item, isAdmin))}
+            {formatCount(getDisplayEpisodeShares(item))}
           </span>
         </button>
 

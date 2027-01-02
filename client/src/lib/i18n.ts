@@ -231,3 +231,53 @@ export function getDisplayEpisodeViews(
     0;
   return 30_000 + (seed % 470_001) + real;
 }
+
+/**
+ * Deterministic social-proof Heart count in 50K–600K range plus live likes.
+ */
+export function getDisplayEpisodeLikes(item: {
+  id: number;
+  drama_id: number;
+  episode_number: number;
+  likes_count?: number;
+}): number {
+  const seed =
+    ((item.id * 1103515245) ^
+      (item.drama_id * 2246822519) ^
+      (item.episode_number * 3266489917)) >>>
+    0;
+  return 50_000 + (seed % 550_001) + (item.likes_count ?? 0);
+}
+
+/**
+ * Deterministic social-proof Comment count in 2K–15K range plus real comments.
+ */
+export function getDisplayEpisodeComments(item: {
+  id: number;
+  drama_id: number;
+  episode_number: number;
+  comments_count?: number;
+}): number {
+  const seed =
+    ((item.id * 668265263) ^
+      (item.drama_id * 374761393) ^
+      (item.episode_number * 1664525)) >>>
+    0;
+  return 2_000 + (seed % 13_001) + (item.comments_count ?? 0);
+}
+
+/**
+ * Deterministic social-proof Share count in 3K–10K range.
+ */
+export function getDisplayEpisodeShares(item: {
+  id: number;
+  drama_id: number;
+  episode_number: number;
+}): number {
+  const seed =
+    ((item.id * 2147483647) ^
+      (item.drama_id * 1234567891) ^
+      (item.episode_number * 987654323)) >>>
+    0;
+  return 3_000 + (seed % 7_001);
+}
