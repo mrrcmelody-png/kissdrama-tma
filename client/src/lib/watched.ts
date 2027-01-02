@@ -156,7 +156,9 @@ type SessionFeedCandidate = {
 
 function deduplicateFeedItems<T extends SessionFeedCandidate>(items: T[]): T[] {
   const seenUrls = new Set<string>();
+  const seenThumbs = new Set<string>();
   const seenAuthorTitles = new Set<string>();
+  const seenLongTitles = new Set<string>();
   const out: T[] = [];
 
   for (const item of items) {
@@ -165,14 +167,27 @@ function deduplicateFeedItems<T extends SessionFeedCandidate>(items: T[]): T[] {
       if (seenUrls.has(vUrl)) continue;
       seenUrls.add(vUrl);
     }
+    const tUrl = String(item.thumbnail_url || '').trim();
+    if (
+      tUrl &&
+      !tUrl.endsWith('.svg') &&
+      !tUrl.includes('/posters/admin-avatar')
+    ) {
+      if (seenThumbs.has(tUrl)) continue;
+      seenThumbs.add(tUrl);
+    }
     const author = String(item.author_name || '').trim().toLowerCase();
     const title = String(item.title_km || item.title_en || '')
       .trim()
       .toLowerCase();
-    if (author && title && title.length >= 4) {
+    if (author && title && title.length >= 3) {
       const key = `${author}::${title}`;
       if (seenAuthorTitles.has(key)) continue;
       seenAuthorTitles.add(key);
+    }
+    if (title && title.length >= 12) {
+      if (seenLongTitles.has(title)) continue;
+      seenLongTitles.add(title);
     }
     out.push(item);
   }
@@ -244,100 +259,73 @@ export function buildSessionFeed<T extends SessionFeedCandidate>(
 
   const watched = localWatched ?? getWatchedEpisodeIds();
   const watchedOrder = getWatchedOrderMap();
-  const sortUnwatched = (list: T[]) =>
+  const recentThreshold = Math.max(0, watchedOrder.size - 3);
+
+  const shuffleMixed = (list: T[]) =>
     interleaveVariety(
-      list.sort(
-        (a, b) =>
-          getSessionWeight(sessionWeights, a.id) -
-          getSessionWeight(sessionWeights, b.id),
-      ),
-    );
-  const sortSeenLeastRecent = (list: T[]) =>
-    interleaveVariety(
-      list.sort((a, b) => {
-        const oa = watchedOrder.get(a.id) ?? -1;
-        const ob = watchedOrder.get(b.id) ?? -1;
-        if (oa !== ob) return oa - ob;
-        return (
-          getSessionWeight(sessionWeights, a.id) -
-          getSessionWeight(sessionWeights, b.id)
-        );
+      [...list].sort((a, b) => {
+        const wa = getSessionWeight(sessionWeights, a.id);
+        const wb = getSessionWeight(sessionWeights, b.id);
+        // Push only the 3 most recently watched items back; mix all old + new items randomly
+        const aRecent = (watchedOrder.get(a.id) ?? -1) >= recentThreshold && watchedOrder.has(a.id);
+        const bRecent = (watchedOrder.get(b.id) ?? -1) >= recentThreshold && watchedOrder.has(b.id);
+        if (aRecent !== bRecent) return aRecent ? 1 : -1;
+        // Slight weight bias toward unwatched items without isolating old & new into separate blocks
+        const aSeenBias = (itemIsSeen(a) ? 0.25 : 0) + wa;
+        const bSeenBias = (itemIsSeen(b) ? 0.25 : 0) + wb;
+        return aSeenBias - bSeenBias;
       }),
     );
 
-  const tiktokUnwatchedVideos: T[] = [];
-  const tiktokUnwatchedPhotos: T[] = [];
-  const tiktokSeenVideos: T[] = [];
-  const tiktokSeenPhotos: T[] = [];
-  const otherUnwatched: T[] = [];
-  const otherSeen: T[] = [];
-  const eromeUnwatched: T[] = [];
-  const eromeSeen: T[] = [];
+  const itemIsSeen = (item: T) => Boolean(item.is_watched || watched.has(item.id));
+
+  const tiktokVideos: T[] = [];
+  const tiktokPhotos: T[] = [];
+  const otherItems: T[] = [];
+  const eromeItems: T[] = [];
 
   for (const item of uniqueItems) {
-    const isSeen = Boolean(item.is_watched || watched.has(item.id));
     if (isEromeItem(item)) {
-      (isSeen ? eromeSeen : eromeUnwatched).push(item);
+      eromeItems.push(item);
     } else if (isTikTokItem(item)) {
-      const isPhoto = isPhotoCarouselCandidate(item);
-      if (isSeen) {
-        (isPhoto ? tiktokSeenPhotos : tiktokSeenVideos).push(item);
+      if (isPhotoCarouselCandidate(item)) {
+        tiktokPhotos.push(item);
       } else {
-        (isPhoto ? tiktokUnwatchedPhotos : tiktokUnwatchedVideos).push(item);
+        tiktokVideos.push(item);
       }
     } else {
-      (isSeen ? otherSeen : otherUnwatched).push(item);
+      otherItems.push(item);
     }
   }
 
-  const orderedTiktokUnwatchedVideos = sortUnwatched(tiktokUnwatchedVideos);
-  const orderedTiktokUnwatchedPhotos = sortUnwatched(tiktokUnwatchedPhotos);
-  const orderedTiktokSeenVideos = sortSeenLeastRecent(tiktokSeenVideos);
-  const orderedTiktokSeenPhotos = sortSeenLeastRecent(tiktokSeenPhotos);
-  const orderedOtherUnwatched = sortUnwatched(otherUnwatched);
-  const orderedOtherSeen = sortSeenLeastRecent(otherSeen);
-  const orderedEromeUnwatched = sortUnwatched(eromeUnwatched);
-  const orderedEromeSeen = sortSeenLeastRecent(eromeSeen);
-
-  // Ordered candidate pools for Slot #1 (TikTok Video > Other > TikTok Photo > seen TikTok > EroMe)
-  const nonEromeUnwatched = interleaveVariety([
-    ...orderedTiktokUnwatchedVideos,
-    ...orderedOtherUnwatched,
-    ...orderedTiktokUnwatchedPhotos,
-  ]);
-  const nonEromeSeen = sortSeenLeastRecent([
-    ...orderedTiktokSeenVideos,
-    ...orderedOtherSeen,
-    ...orderedTiktokSeenPhotos,
-  ]);
-  const eromePool = [...orderedEromeUnwatched, ...orderedEromeSeen];
+  const mixedTiktokVideos = shuffleMixed(tiktokVideos);
+  const mixedTiktokPhotos = shuffleMixed(tiktokPhotos);
+  const mixedOthers = shuffleMixed(otherItems);
+  const mixedErome = shuffleMixed(eromeItems);
 
   if (uniqueItems.length < 2) {
     return { feed: uniqueItems, initialIndex: 0 };
   }
 
   const firstPool = [
-    ...orderedTiktokUnwatchedVideos,
-    ...orderedTiktokUnwatchedPhotos,
-    ...orderedOtherUnwatched,
-    ...orderedTiktokSeenVideos,
-    ...orderedTiktokSeenPhotos,
-    ...orderedOtherSeen,
+    ...mixedTiktokVideos,
+    ...mixedOthers,
+    ...mixedTiktokPhotos,
   ];
 
   // Fallback when every single post is EroMe
   if (firstPool.length === 0) {
-    if (excludeFirstId !== undefined && eromePool[0]?.id === excludeFirstId) {
-      const altIdx = eromePool.findIndex((i) => i.id !== excludeFirstId);
+    if (excludeFirstId !== undefined && mixedErome[0]?.id === excludeFirstId) {
+      const altIdx = mixedErome.findIndex((i) => i.id !== excludeFirstId);
       if (altIdx > 0) {
-        const [picked] = eromePool.splice(altIdx, 1);
-        eromePool.unshift(picked);
+        const [picked] = mixedErome.splice(altIdx, 1);
+        mixedErome.unshift(picked);
       }
     }
-    return { feed: eromePool, initialIndex: 0 };
+    return { feed: mixedErome, initialIndex: 0 };
   }
 
-  // Pick a TikTok video first whenever one exists (excluding previous active on Refresh)
+  // Pick a TikTok video first whenever one exists (different from previous active on Refresh)
   let primaryIdx = firstPool.findIndex(
     (item) =>
       isTikTokItem(item) &&
@@ -352,59 +340,40 @@ export function buildSessionFeed<T extends SessionFeedCandidate>(
   const primary = firstPool[primaryIdx];
   const usedIds = new Set<number>([primary.id]);
 
-  // Build remaining non-EroMe pools strictly preserving unwatched-first order
-  const remainingUnwatchedNonErome = nonEromeUnwatched.filter(
-    (item) => !usedIds.has(item.id),
-  );
-  const remainingSeenNonErome = nonEromeSeen.filter(
-    (item) => !usedIds.has(item.id),
+  // Mix ALL remaining non-EroMe posts (old & new together) randomly
+  const remainingNonErome = shuffleMixed(
+    [...mixedTiktokVideos, ...mixedOthers, ...mixedTiktokPhotos].filter(
+      (item) => !usedIds.has(item.id),
+    ),
   );
 
-  if (eromePool.length === 0) {
+  if (mixedErome.length === 0) {
     return {
-      feed: [primary, ...remainingUnwatchedNonErome, ...remainingSeenNonErome],
+      feed: [primary, ...remainingNonErome],
       initialIndex: 0,
     };
   }
 
-  // Always place an EroMe video/post at the 2nd (index 1) or 3rd (index 2) slot!
-  const featuredErome = eromePool[0];
-  const restEromeUnwatched = orderedEromeUnwatched.filter(
-    (item) => item.id !== featuredErome.id,
-  );
-  const restEromeSeen = orderedEromeSeen.filter(
-    (item) => item.id !== featuredErome.id,
-  );
+  // Place an EroMe item at the 2nd (index 1) or 3rd (index 2) slot
+  let featuredErome = mixedErome[0];
+  if (excludeFirstId !== undefined && featuredErome.id === excludeFirstId && mixedErome.length > 1) {
+    featuredErome = mixedErome[1];
+  }
+  const restErome = mixedErome.filter((item) => item.id !== featuredErome.id);
 
-  const slotsBeforeEromePool =
-    remainingUnwatchedNonErome.length > 0
-      ? remainingUnwatchedNonErome
-      : remainingSeenNonErome;
   const preferThirdSlot =
-    slotsBeforeEromePool.length >= 1 &&
+    remainingNonErome.length >= 1 &&
     getSessionWeight(sessionWeights, featuredErome.id) >= 0.5;
+  const secondSlotItem = preferThirdSlot ? remainingNonErome.shift()! : null;
 
-  const secondSlotPool = preferThirdSlot
-    ? remainingUnwatchedNonErome.length > 0
-      ? remainingUnwatchedNonErome.shift()!
-      : remainingSeenNonErome.shift()!
-    : null;
-
-  const tailUnwatched = interleaveVariety([
-    ...remainingUnwatchedNonErome,
-    ...restEromeUnwatched,
-  ]);
-  const tailSeen = sortSeenLeastRecent([
-    ...remainingSeenNonErome,
-    ...restEromeSeen,
-  ]);
+  // Mix remaining old + new items from TikTok, other sources, and EroMe all together!
+  const mixedTail = shuffleMixed([...remainingNonErome, ...restErome]);
 
   const finalList = [
     primary,
-    ...(secondSlotPool ? [secondSlotPool] : []),
+    ...(secondSlotItem ? [secondSlotItem] : []),
     featuredErome,
-    ...tailUnwatched,
-    ...tailSeen,
+    ...mixedTail,
   ];
 
   return {
@@ -452,31 +421,13 @@ export function mergeFreshFeedPreservingCurrent<T extends SessionFeedCandidate>(
   const alreadyPassedIds = new Set(pruned.slice(0, nextActiveIdx + 1).map((i) => i.id));
   const upcomingPool = uniqueFresh.filter((item) => !alreadyPassedIds.has(item.id));
 
-  const upcomingUnwatched: T[] = [];
-  const upcomingSeen: T[] = [];
-  for (const item of upcomingPool) {
-    if (item.is_watched || watched.has(item.id)) {
-      upcomingSeen.push(item);
-    } else {
-      upcomingUnwatched.push(item);
-    }
-  }
-
-  upcomingUnwatched.sort(
-    (a, b) =>
-      getSessionWeight(sessionWeights, a.id) -
-      getSessionWeight(sessionWeights, b.id),
+  const orderedUpcoming = interleaveVariety(
+    [...upcomingPool].sort((a, b) => {
+      const aBias = (itemIsSeenFlag(a, watched) ? 0.25 : 0) + getSessionWeight(sessionWeights, a.id);
+      const bBias = (itemIsSeenFlag(b, watched) ? 0.25 : 0) + getSessionWeight(sessionWeights, b.id);
+      return aBias - bBias;
+    }),
   );
-  upcomingSeen.sort(
-    (a, b) =>
-      getSessionWeight(sessionWeights, a.id) -
-      getSessionWeight(sessionWeights, b.id),
-  );
-
-  const orderedUpcoming = [
-    ...interleaveVariety(upcomingUnwatched),
-    ...interleaveVariety(upcomingSeen),
-  ];
 
   const merged = [
     ...pruned.slice(0, nextActiveIdx),
@@ -484,4 +435,11 @@ export function mergeFreshFeedPreservingCurrent<T extends SessionFeedCandidate>(
     ...orderedUpcoming,
   ];
   return { feed: merged, activeIndex: nextActiveIdx };
+}
+
+function itemIsSeenFlag(
+  item: { id: number; is_watched?: boolean },
+  watched: Set<number>,
+): boolean {
+  return Boolean(item.is_watched || watched.has(item.id));
 }
