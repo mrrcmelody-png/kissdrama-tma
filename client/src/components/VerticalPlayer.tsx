@@ -1,4 +1,4 @@
-import { Search } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDramaDetail, recordEpisodeView, saveWatchHistory } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -30,6 +30,7 @@ interface VerticalPlayerProps {
   onShareItem: (item: FeedItem) => void;
   onOpenSearch: (initialQuery?: string) => void;
   onOpenDiscover: () => void;
+  onRefreshFeed?: () => void;
 }
 
 export function VerticalPlayer({
@@ -51,6 +52,7 @@ export function VerticalPlayer({
   onShareItem,
   onOpenSearch,
   onOpenDiscover,
+  onRefreshFeed,
 }: VerticalPlayerProps) {
   const strings = t(lang);
   const [feedMode, setFeedMode] = useState<'foryou' | 'following'>('foryou');
@@ -60,8 +62,11 @@ export function VerticalPlayer({
   const [drawerEpisodes, setDrawerEpisodes] = useState<Episode[]>([]);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [commentsEpisodeId, setCommentsEpisodeId] = useState<number | null>(null);
+  const [refreshingTop, setRefreshingTop] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const pullPillRef = useRef<HTMLDivElement | null>(null);
+  const refreshTimerRef = useRef<number | null>(null);
   const viewedIdsRef = useRef<Set<number>>(new Set());
   const historySyncedIdsRef = useRef<Set<number>>(new Set());
   const prewarmedUrlsRef = useRef<Set<string>>(new Set());
@@ -191,6 +196,40 @@ export function VerticalPlayer({
     }, 32);
   }
 
+  function triggerTopRefresh() {
+    triggerHaptic('medium');
+    setRefreshingTop(true);
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    onRefreshFeed?.();
+    refreshTimerRef.current = window.setTimeout(() => {
+      setRefreshingTop(false);
+      refreshTimerRef.current = null;
+    }, 550);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  function updatePullIndicator(offsetPx: number) {
+    const pill = pullPillRef.current;
+    if (!pill) return;
+    if (offsetPx <= 4) {
+      pill.style.opacity = '';
+      pill.style.transform = '';
+      return;
+    }
+    const clamped = Math.min(68, offsetPx);
+    pill.style.opacity = String(Math.min(1, clamped / 42));
+    pill.style.transform = `translate3d(-50%, ${Math.round(clamped * 0.65)}px, 0) scale(${clamped >= 44 ? 1 : 0.92})`;
+  }
+
   function handleScrollerTouchStart(e: React.TouchEvent<HTMLDivElement>) {
     isTouchingRef.current = true;
     if (drawerOpen || commentsEpisodeId !== null) return;
@@ -201,8 +240,33 @@ export function VerticalPlayer({
     touchStartScrollTopRef.current = el.scrollTop;
   }
 
+  function handleScrollerTouchMove(e: React.TouchEvent<HTMLDivElement>) {
+    if (
+      touchStartYRef.current === null ||
+      drawerOpen ||
+      commentsEpisodeId !== null ||
+      safeIndexRef.current !== 0 ||
+      e.touches.length !== 1
+    ) {
+      return;
+    }
+    const el = scrollerRef.current;
+    if (!el || el.scrollTop > 4) {
+      updatePullIndicator(0);
+      return;
+    }
+    const dy = e.touches[0].clientY - touchStartYRef.current;
+    const dx = e.touches[0].clientX - touchStartXRef.current;
+    if (dy > 8 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+      updatePullIndicator(dy * 0.75);
+    } else {
+      updatePullIndicator(0);
+    }
+  }
+
   function handleScrollerTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
     isTouchingRef.current = false;
+    updatePullIndicator(0);
     const startY = touchStartYRef.current;
     touchStartYRef.current = null;
     if (startY === null || drawerOpen || commentsEpisodeId !== null) return;
@@ -211,18 +275,17 @@ export function VerticalPlayer({
 
     const dy = e.changedTouches[0].clientY - startY;
     const dx = e.changedTouches[0].clientX - touchStartXRef.current;
-    const isVerticalDrag = Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.2;
-    const stuckAtBoundary = Math.abs(el.scrollTop - touchStartScrollTopRef.current) <= 4;
+    const isVerticalDrag = Math.abs(dy) >= 44 && Math.abs(dy) > Math.abs(dx) * 1.15;
+    const stuckAtBoundary = Math.abs(el.scrollTop - touchStartScrollTopRef.current) <= 6;
     if (isVerticalDrag && stuckAtBoundary) {
-      // Wrap smoothly if user pulls DOWN at the very top (index 0) or UP at the bottom
-      if (dy > 48 && safeIndexRef.current === 0) {
-        triggerHaptic('light');
-        onChangeIndex(visibleFeed.length - 1);
+      // Pull DOWN on the very first video -> Refresh and load a different random video
+      if (dy >= 44 && safeIndexRef.current === 0) {
+        triggerTopRefresh();
         return;
       }
-      if (dy < -48 && safeIndexRef.current >= visibleFeed.length - 1) {
-        triggerHaptic('light');
-        onChangeIndex(0);
+      // Pull UP past the last video -> Refresh to fresh random feed
+      if (dy <= -44 && safeIndexRef.current >= visibleFeed.length - 1) {
+        triggerTopRefresh();
         return;
       }
     }
@@ -401,8 +464,12 @@ export function VerticalPlayer({
           <button
             type="button"
             onClick={() => {
-              setFeedMode('foryou');
-              onChangeIndex(0);
+              if (feedMode === 'foryou') {
+                triggerTopRefresh();
+              } else {
+                setFeedMode('foryou');
+                onChangeIndex(0);
+              }
             }}
             className={`relative pb-1 transition-colors ${
               feedMode === 'foryou' ? 'text-white' : 'text-white/65 hover:text-white'
@@ -423,6 +490,29 @@ export function VerticalPlayer({
         >
           <Search className="h-5 w-5" />
         </button>
+      </div>
+
+      {/* Pull-to-Refresh indicator (shown when dragging down on Video #1 or tapping Refresh) */}
+      <div
+        ref={pullPillRef}
+        style={{
+          opacity: refreshingTop ? 1 : 0,
+          transform: refreshingTop
+            ? 'translate3d(-50%, 34px, 0) scale(1)'
+            : 'translate3d(-50%, -24px, 0) scale(0.85)',
+        }}
+        className="pointer-events-none absolute top-12 left-1/2 z-40 flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-[11px] font-bold text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md transition-[opacity,transform] duration-200"
+      >
+        <RefreshCw className={`h-3.5 w-3.5 ${refreshingTop ? 'animate-spin text-[#25F4EE]' : ''}`} />
+        <span>
+          {refreshingTop
+            ? lang === 'km'
+              ? 'កំពុងប្ដូរ Video ថ្មី...'
+              : 'Refreshing...'
+            : lang === 'km'
+              ? 'ទាញដើម្បីប្ដូរ Video ថ្មី'
+              : 'Pull to refresh'}
+        </span>
       </div>
 
       {!currentItem ? (
@@ -447,10 +537,12 @@ export function VerticalPlayer({
           ref={scrollerRef}
           onScroll={handleScroll}
           onTouchStart={handleScrollerTouchStart}
+          onTouchMove={handleScrollerTouchMove}
           onTouchEnd={handleScrollerTouchEnd}
           onTouchCancel={() => {
             isTouchingRef.current = false;
             touchStartYRef.current = null;
+            updatePullIndicator(0);
           }}
           className="h-full w-full snap-y snap-mandatory overflow-y-auto bg-black no-scrollbar"
           style={{

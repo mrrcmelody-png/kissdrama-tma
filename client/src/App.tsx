@@ -569,6 +569,49 @@ export function App() {
     setTab(nextTab);
   }
 
+  const handleRefreshFeed = useCallback(() => {
+    const excludeId = feedRef.current[activeIndexRef.current]?.id;
+    sessionWeightsRef.current = new Map();
+    setResumeTimeSec(0);
+
+    if (feedRef.current.length > 0) {
+      const rebuilt = buildSessionFeed(
+        feedRef.current,
+        bootWatchedRef.current,
+        sessionWeightsRef.current,
+        excludeId,
+      );
+      setFeed(rebuilt.feed);
+      setActiveIndex(0);
+      writeCachedJson(FEED_CACHE_KEY, rebuilt.feed.slice(0, 24));
+    }
+
+    getShotsFeed()
+      .then((res) => {
+        if (feedRef.current.length === 0) {
+          const rebuilt = buildSessionFeed(
+            res.feed,
+            bootWatchedRef.current,
+            sessionWeightsRef.current,
+            excludeId,
+          );
+          setFeed(rebuilt.feed);
+          setActiveIndex(0);
+          writeCachedJson(FEED_CACHE_KEY, rebuilt.feed.slice(0, 24));
+          return;
+        }
+        const synced = mergeFreshFeedPreservingCurrent(
+          feedRef.current,
+          res.feed,
+          activeIndexRef.current,
+          sessionWeightsRef.current,
+        );
+        setFeed(synced.feed);
+        writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
+      })
+      .catch(() => {});
+  }, []);
+
   const searchResults = searchQuery.trim()
     ? allDramas.filter((d) => {
         const q = searchQuery.trim().toLowerCase();
@@ -620,6 +663,7 @@ export function App() {
               isAdmin={isAdmin}
               currentUser={user}
               resumeTimeSec={resumeTimeSec}
+              onRefreshFeed={handleRefreshFeed}
               onChangeIndex={(idx) => {
                 setResumeTimeSec(0);
                 setActiveIndex(idx);
@@ -716,7 +760,14 @@ export function App() {
           lightTheme={tab === 'profile' || tab === 'discover'}
           label={strings.tabHome}
           icon={<Home className={`h-5 w-5 ${tab === 'shorts' ? 'fill-current' : ''}`} />}
-          onClick={() => switchTab('shorts')}
+          onClick={() => {
+            if (tab === 'shorts') {
+              triggerHaptic('medium');
+              handleRefreshFeed();
+            } else {
+              switchTab('shorts');
+            }
+          }}
         />
         <NavButton
           active={tab === 'discover'}
