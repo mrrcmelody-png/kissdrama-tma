@@ -360,7 +360,7 @@ export function adminClearCatalog(adminKey?: string) {
 export function adminAddEpisode(
   dramaId: number,
   payload: {
-    episode_number: number;
+    episode_number?: number;
     title_en: string;
     title_km: string;
     caption_en: string;
@@ -370,6 +370,7 @@ export function adminAddEpisode(
     photo_urls?: string[];
     show_on_profile?: boolean;
     show_on_discover?: boolean;
+    show_ep_label?: boolean;
     is_pinned?: boolean;
     discover_tab?: string;
     search_tag?: string;
@@ -400,6 +401,7 @@ export function adminUpdateEpisodeFlags(
   flags: {
     show_on_profile?: boolean;
     show_on_discover?: boolean;
+    show_ep_label?: boolean;
     is_pinned?: boolean;
     discover_tab?: string;
   },
@@ -410,6 +412,7 @@ export function adminUpdateEpisodeFlags(
     id: number;
     show_on_profile: boolean;
     show_on_discover: boolean;
+    show_ep_label: boolean;
     is_pinned: boolean;
     discover_tab: string;
   }>(`/api/admin/episodes/${episodeId}`, {

@@ -350,13 +350,29 @@ export function createAdminRouter(db, config, store = null) {
         .json({ error: 'Valid http(s) video_url or photo_urls is required' });
     }
 
-    const episodeNumber = Number(body.episode_number);
-    if (!Number.isInteger(episodeNumber) || episodeNumber <= 0) {
+    const hasExplicitEpNum =
+      body.episode_number !== undefined &&
+      body.episode_number !== null &&
+      String(body.episode_number).trim() !== '';
+    let episodeNumber = Number(body.episode_number);
+    if (!hasExplicitEpNum) {
+      const maxNum =
+        db
+          .prepare('SELECT COALESCE(MAX(episode_number), 0) AS max_num FROM episodes WHERE drama_id = ?')
+          .get(dramaId)?.max_num || 0;
+      episodeNumber = maxNum + 1;
+    } else if (!Number.isInteger(episodeNumber) || episodeNumber <= 0) {
       return res.status(400).json({ error: 'Positive integer episode_number required' });
     }
 
-    const titleEn = String(body.title_en || `Episode ${episodeNumber}`).trim();
-    const titleKm = String(body.title_km || `ភាគទី ${episodeNumber}`).trim();
+    const titleEn =
+      body.title_en === undefined && body.title_km === undefined
+        ? `Episode ${episodeNumber}`
+        : String(body.title_en || body.title_km || '').trim();
+    const titleKm =
+      body.title_en === undefined && body.title_km === undefined
+        ? `ភាគទី ${episodeNumber}`
+        : String(body.title_km || body.title_en || '').trim();
     const captionEn = String(body.caption_en || '').trim();
     const captionKm = String(body.caption_km || captionEn).trim();
     const dbStreamType =
@@ -374,6 +390,8 @@ export function createAdminRouter(db, config, store = null) {
       body.show_on_profile === false || body.show_on_profile === 0 ? 0 : 1;
     const showOnDiscover =
       body.show_on_discover === false || body.show_on_discover === 0 ? 0 : 1;
+    const showEpLabel =
+      body.show_ep_label === false || body.show_ep_label === 0 ? 0 : 1;
     const isPinned = body.is_pinned ? 1 : 0;
     const discoverTab = String(body.discover_tab || '').trim().slice(0, 30);
     const searchTag = String(body.search_tag || '').trim().slice(0, 120);
@@ -385,9 +403,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, is_pinned, discover_tab, search_tag,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -401,6 +419,7 @@ export function createAdminRouter(db, config, store = null) {
           JSON.stringify(photoUrls),
           showOnProfile,
           showOnDiscover,
+          showEpLabel,
           isPinned,
           discoverTab,
           searchTag,
@@ -437,6 +456,10 @@ export function createAdminRouter(db, config, store = null) {
           rawEpisode.show_on_discover === undefined
             ? true
             : Boolean(rawEpisode.show_on_discover),
+        show_ep_label:
+          rawEpisode.show_ep_label === undefined
+            ? true
+            : Boolean(rawEpisode.show_ep_label),
         is_pinned: Boolean(rawEpisode.is_pinned),
         discover_tab: rawEpisode.discover_tab || '',
         real_views_count: rawEpisode.real_views_count ?? 0,
@@ -465,7 +488,7 @@ export function createAdminRouter(db, config, store = null) {
     }
     const ep = db
       .prepare(
-        'SELECT id, show_on_profile, show_on_discover, is_pinned, discover_tab FROM episodes WHERE id = ?',
+        'SELECT id, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab FROM episodes WHERE id = ?',
       )
       .get(episodeId);
     if (!ep) {
@@ -483,6 +506,12 @@ export function createAdminRouter(db, config, store = null) {
           ? 1
           : 0
         : ep.show_on_discover;
+    const nextEpLabel =
+      typeof req.body?.show_ep_label === 'boolean'
+        ? req.body.show_ep_label
+          ? 1
+          : 0
+        : ep.show_ep_label ?? 1;
     const nextPinned =
       typeof req.body?.is_pinned === 'boolean'
         ? req.body.is_pinned
@@ -502,12 +531,12 @@ export function createAdminRouter(db, config, store = null) {
     }
     if (rawThumb) {
       db.prepare(
-        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, is_pinned = ?, discover_tab = ?, thumbnail_url = ? WHERE id = ?',
-      ).run(nextProfile, nextDiscover, nextPinned, nextDiscoverTab, rawThumb, episodeId);
+        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, show_ep_label = ?, is_pinned = ?, discover_tab = ?, thumbnail_url = ? WHERE id = ?',
+      ).run(nextProfile, nextDiscover, nextEpLabel, nextPinned, nextDiscoverTab, rawThumb, episodeId);
     } else {
       db.prepare(
-        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, is_pinned = ?, discover_tab = ? WHERE id = ?',
-      ).run(nextProfile, nextDiscover, nextPinned, nextDiscoverTab, episodeId);
+        'UPDATE episodes SET show_on_profile = ?, show_on_discover = ?, show_ep_label = ?, is_pinned = ?, discover_tab = ? WHERE id = ?',
+      ).run(nextProfile, nextDiscover, nextEpLabel, nextPinned, nextDiscoverTab, episodeId);
     }
     if (nextDiscoverTab) {
       const currentProfile = getAdminPublicProfile(db, config);
@@ -527,6 +556,7 @@ export function createAdminRouter(db, config, store = null) {
       id: episodeId,
       show_on_profile: Boolean(nextProfile),
       show_on_discover: Boolean(nextDiscover),
+      show_ep_label: Boolean(nextEpLabel),
       is_pinned: Boolean(nextPinned),
       discover_tab: nextDiscoverTab,
     });

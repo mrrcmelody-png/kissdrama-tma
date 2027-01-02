@@ -279,6 +279,7 @@ test('KissDrama REST API end-to-end flow', async (t) => {
         title_en: 'Pilot Shot',
         video_url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
         show_on_discover: false,
+        show_ep_label: false,
         discover_tab: 'VIP',
       }),
     },
@@ -287,16 +288,18 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   const createdEp = (await createdEpRes.json()).episode;
   assert.equal(createdEp.stream_type, 'hls');
   assert.equal(createdEp.show_on_discover, false);
+  assert.equal(createdEp.show_ep_label, false);
   assert.equal(createdEp.discover_tab, 'VIP');
 
   const patchEpRes = await fetch(`${baseUrl}/api/admin/episodes/${createdEp.id}`, {
     method: 'PATCH',
     headers: adminHeaders,
-    body: JSON.stringify({ show_on_discover: true, discover_tab: 'Hot' }),
+    body: JSON.stringify({ show_on_discover: true, show_ep_label: true, discover_tab: 'Hot' }),
   });
   assert.equal(patchEpRes.status, 200);
   const patchedEp = await patchEpRes.json();
   assert.equal(patchedEp.show_on_discover, true);
+  assert.equal(patchedEp.show_ep_label, true);
   assert.equal(patchedEp.discover_tab, 'Hot');
 
   const infoAfterTabRes = await fetch(`${baseUrl}/api/auth/app-info`);

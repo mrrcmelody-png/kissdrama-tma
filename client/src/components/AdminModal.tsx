@@ -92,6 +92,8 @@ export function AdminModal({
   const [selectedDrama, setSelectedDrama] = useState<Drama | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [epNum, setEpNum] = useState(1);
+  const [epNumInput, setEpNumInput] = useState('');
+  const [epShowEpLabel, setEpShowEpLabel] = useState(false);
   const [epTitleKm, setEpTitleKm] = useState('');
   const [epTitleEn, setEpTitleEn] = useState('');
   const [epCaption, setEpCaption] = useState('');
@@ -258,12 +260,19 @@ export function AdminModal({
         setSelectedDrama(targetDrama);
       }
 
+      const parsedEpNum = epNumInput.trim() ? Number(epNumInput.trim()) : undefined;
+      if (parsedEpNum !== undefined && (!Number.isInteger(parsedEpNum) || parsedEpNum <= 0)) {
+        setMessage('លេខភាគត្រូវជាលេខវិជ្ជមាន (ឬទុកទទេបើមិនចង់ដាក់ EP)');
+        setBusy(false);
+        return;
+      }
+
       const added = await adminAddEpisode(
         targetDrama.id,
         {
-          episode_number: epNum,
-          title_en: epTitleEn.trim() || epTitleKm.trim() || `Video ${epNum}`,
-          title_km: epTitleKm.trim() || epTitleEn.trim() || `វីដេអូទី ${epNum}`,
+          episode_number: parsedEpNum,
+          title_en: epTitleEn.trim() || epTitleKm.trim(),
+          title_km: epTitleKm.trim() || epTitleEn.trim(),
           caption_en: epCaption.trim(),
           caption_km: epCaption.trim(),
           video_url: epPostKind === 'photo' ? epPhotoUrls[0] : epVideoUrl.trim(),
@@ -272,6 +281,7 @@ export function AdminModal({
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
           show_on_profile: epShowOnProfile,
           show_on_discover: epShowOnDiscover,
+          show_ep_label: parsedEpNum !== undefined ? epShowEpLabel : false,
           is_pinned: epIsPinned,
           discover_tab: epDiscoverTab.trim(),
           search_tag: epSearchTag.trim(),
@@ -283,6 +293,8 @@ export function AdminModal({
       if (epDiscoverTab.trim() && !discoverTabs.includes(epDiscoverTab.trim())) {
         setDiscoverTabs((prev) => [...prev, epDiscoverTab.trim()]);
       }
+      setEpNumInput('');
+      setEpShowEpLabel(false);
       setEpTitleKm('');
       setEpTitleEn('');
       setEpCaption('');
@@ -613,6 +625,29 @@ export function AdminModal({
       onChanged();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to remove tab');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleToggleEpLabel(ep: Episode) {
+    if (!selectedDrama) return;
+    const nextVal = ep.show_ep_label === false;
+    setBusy(true);
+    try {
+      await adminUpdateEpisodeFlags(
+        ep.id,
+        { show_ep_label: nextVal },
+        adminKey || undefined,
+      );
+      setEpisodes((prev) =>
+        prev.map((row) =>
+          row.id === ep.id ? { ...row, show_ep_label: nextVal } : row,
+        ),
+      );
+      onChanged();
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to update');
     } finally {
       setBusy(false);
     }
@@ -1406,11 +1441,14 @@ export function AdminModal({
                     <input
                       type="number"
                       min={1}
-                      required
-                      value={epNum}
-                      onChange={(e) => setEpNum(Number(e.target.value))}
-                      placeholder="ភាគ #"
-                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
+                      value={epNumInput}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEpNumInput(val);
+                        setEpShowEpLabel(Boolean(val.trim()));
+                      }}
+                      placeholder={`EP # (ស្រេចចិត្ត)`}
+                      className="rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none placeholder:text-white/40"
                     />
                   </div>
                   <div className="space-y-2 rounded-xl border border-white/10 bg-black/50 p-3">
@@ -1530,7 +1568,10 @@ export function AdminModal({
                     disabled={busy}
                     className="w-full rounded-2xl bg-[#FE2C55] py-3.5 text-sm font-black text-white shadow-lg active:scale-[0.99] disabled:opacity-50"
                   >
-                    🚀 ផុសឥឡូវនេះ (Publish #{epNum})
+                    🚀 ផុសឥឡូវនេះ{' '}
+                    {epNumInput.trim() && epShowEpLabel
+                      ? `(EP ${epNumInput.trim()})`
+                      : `(#${epNum})`}
                   </button>
                 </form>
 
@@ -1542,8 +1583,9 @@ export function AdminModal({
                     >
                       <div className="min-w-0 flex-1 pr-2">
                         <p className="truncate text-xs font-bold text-white">
-                          EP {ep.episode_number}:{' '}
-                          {lang === 'km' ? ep.title_km : ep.title_en}
+                          {ep.show_ep_label !== false ? `EP ${ep.episode_number}: ` : ''}
+                          {(lang === 'km' ? ep.title_km : ep.title_en) ||
+                            `Video #${ep.episode_number}`}
                         </p>
                         <p className="truncate text-[10px] text-white/50">
                           {ep.stream_type.toUpperCase()}
@@ -1552,6 +1594,18 @@ export function AdminModal({
                         </p>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleToggleEpLabel(ep)}
+                          className={`rounded-full px-2 py-1 text-[10px] font-bold transition-colors ${
+                            ep.show_ep_label !== false
+                              ? 'bg-white/20 text-white ring-1 ring-white/40'
+                              : 'bg-white/5 text-white/45'
+                          }`}
+                        >
+                          {ep.show_ep_label !== false ? '✓ EP' : '+ EP'}
+                        </button>
                         <button
                           type="button"
                           disabled={busy}

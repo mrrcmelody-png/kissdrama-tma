@@ -798,9 +798,14 @@ export const VideoSlide = memo(function VideoSlide({
           </div>
 
           <p className="line-clamp-2 text-[13px] leading-snug text-white/90">
-            <span className="font-semibold text-white">
-              {strings.epShort} {item.episode_number} | {epTitle}
-            </span>{' '}
+            {(item.show_ep_label !== false || epTitle) && (
+              <span className="font-semibold text-white">
+                {item.show_ep_label !== false
+                  ? `${strings.epShort} ${item.episode_number}${epTitle ? ' | ' : ''}`
+                  : ''}
+                {epTitle}
+              </span>
+            )}{' '}
             {caption}{' '}
             <span className="font-semibold text-white/80">#{item.drama_genre}</span>
           </p>

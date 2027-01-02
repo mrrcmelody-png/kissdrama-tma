@@ -70,6 +70,7 @@ export function initDatabase(dbPath) {
       photo_urls TEXT NOT NULL DEFAULT '[]',
       show_on_profile INTEGER NOT NULL DEFAULT 1,
       show_on_discover INTEGER NOT NULL DEFAULT 1,
+      show_ep_label INTEGER NOT NULL DEFAULT 1,
       is_pinned INTEGER NOT NULL DEFAULT 0,
       discover_tab TEXT NOT NULL DEFAULT '',
       search_tag TEXT NOT NULL DEFAULT '',
@@ -176,6 +177,9 @@ export function initDatabase(dbPath) {
   }
   if (!epCols.some((c) => c.name === 'show_on_discover')) {
     db.exec('ALTER TABLE episodes ADD COLUMN show_on_discover INTEGER NOT NULL DEFAULT 1;');
+  }
+  if (!epCols.some((c) => c.name === 'show_ep_label')) {
+    db.exec('ALTER TABLE episodes ADD COLUMN show_ep_label INTEGER NOT NULL DEFAULT 1;');
   }
   if (!epCols.some((c) => c.name === 'is_pinned')) {
     db.exec('ALTER TABLE episodes ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;');

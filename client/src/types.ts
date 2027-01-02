@@ -64,6 +64,7 @@ export interface Episode {
   photo_urls?: string[];
   show_on_profile?: boolean;
   show_on_discover?: boolean;
+  show_ep_label?: boolean;
   is_pinned?: boolean;
   discover_tab?: string;
   search_tag?: string;
