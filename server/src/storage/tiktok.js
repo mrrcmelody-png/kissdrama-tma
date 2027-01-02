@@ -108,7 +108,10 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
   )
     .trim()
     .slice(0, 60);
-  const authorAvatarUrl = resolveAbsoluteUrl(data.author?.avatar || '', origin);
+  const authorAvatarUrl = resolveAbsoluteUrl(
+    data.author?.avatar || data.author?.avatar_thumb || '',
+    origin,
+  );
   const durationSec = Math.max(5, Math.round(Number(data.duration) || 30));
 
   if (images.length === 0 && !playUrl) {
@@ -245,12 +248,22 @@ export async function resolveAndImportTikTokMedia(
   let mirroredAuthorAvatar = '';
   if (resolved.authorAvatarUrl) {
     try {
-      const { buffer: avBuf, contentType: avCt } = await fetchBinaryWithLimit(
-        resolved.authorAvatarUrl,
-        MAX_IMAGE_BYTES,
-        fetchImpl,
-        extraHeaders,
-      );
+      let avRes;
+      try {
+        avRes = await fetchBinaryWithLimit(
+          resolved.authorAvatarUrl,
+          MAX_IMAGE_BYTES,
+          fetchImpl,
+          extraHeaders,
+        );
+      } catch {
+        avRes = await fetchBinaryWithLimit(
+          resolved.authorAvatarUrl,
+          MAX_IMAGE_BYTES,
+          fetchImpl,
+        );
+      }
+      const { buffer: avBuf, contentType: avCt } = avRes;
       const avMime = avCt.startsWith('image/') ? avCt : 'image/jpeg';
       const avExt = avMime.includes('png')
         ? '.png'

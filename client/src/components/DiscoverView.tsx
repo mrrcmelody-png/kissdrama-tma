@@ -461,13 +461,21 @@ export function DiscoverView({
                           alt=""
                           className="h-4 w-4 shrink-0 rounded-full object-cover"
                         />
-                      ) : (item.author_name || '').trim() ? (
+                      ) : /^[A-Za-z0-9]$/.test(
+                          Array.from((item.author_name || '').trim())[0] || '',
+                        ) ? (
                         <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-[9px] font-extrabold text-white">
-                          {(item.author_name || '').trim().charAt(0).toUpperCase()}
+                          {(
+                            Array.from((item.author_name || '').trim())[0] || ''
+                          ).toUpperCase()}
                         </span>
                       ) : (
                         <img
-                          src={adminPhotoUrl}
+                          src={
+                            (item.author_name || '').trim() && getFirstImageUrl(item)
+                              ? getFirstImageUrl(item)
+                              : adminPhotoUrl
+                          }
                           alt=""
                           className="h-4 w-4 shrink-0 rounded-full object-cover"
                         />

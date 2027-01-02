@@ -526,6 +526,9 @@ export const VideoSlide = memo(function VideoSlide({
       : safeImageThumb;
   const rawAuthor = (item.author_name || '').trim();
   const rawAuthorPhoto = (item.author_photo_url || '').trim();
+  const firstAuthorGlyph = Array.from(rawAuthor)[0] || '';
+  const showAuthorInitialBadge =
+    !rawAuthorPhoto && /^[A-Za-z0-9]$/.test(firstAuthorGlyph);
   const isGenericContainer =
     item.drama_slug === 'linfafa-vip8-drops' ||
     dramaTitle.includes('LinFafa VIP8');
@@ -805,9 +808,9 @@ export const VideoSlide = memo(function VideoSlide({
                   decoding="async"
                   className="h-full w-full object-cover"
                 />
-              ) : rawAuthor ? (
+              ) : showAuthorInitialBadge ? (
                 <span className="flex h-full w-full items-center justify-center bg-[#EA4C89] text-lg font-extrabold text-white">
-                  {rawAuthor.charAt(0).toUpperCase()}
+                  {firstAuthorGlyph.toUpperCase()}
                 </span>
               ) : (
                 <img
