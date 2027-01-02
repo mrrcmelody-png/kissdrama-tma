@@ -68,6 +68,7 @@ export interface Episode {
   is_pinned?: boolean;
   discover_tab?: string;
   search_tag?: string;
+  author_name?: string;
   thumbnail_url: string;
   duration_sec: number;
   likes_count: number;

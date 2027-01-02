@@ -411,6 +411,7 @@ export function createAdminRouter(db, config, store = null) {
     const isPinned = body.is_pinned ? 1 : 0;
     const discoverTab = String(body.discover_tab || '').trim().slice(0, 30);
     const searchTag = String(body.search_tag || '').trim().slice(0, 120);
+    const authorName = String(body.author_name || '').trim().slice(0, 60);
     const durationSec = Math.max(5, Number(body.duration_sec) || 60);
 
     try {
@@ -419,9 +420,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag, author_name,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -439,6 +440,7 @@ export function createAdminRouter(db, config, store = null) {
           isPinned,
           discoverTab,
           searchTag,
+          authorName,
           thumbUrl,
           durationSec,
         );

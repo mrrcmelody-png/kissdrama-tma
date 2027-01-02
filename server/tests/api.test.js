@@ -776,6 +776,7 @@ test('extractTikTokUrl validates TikTok domains and resolves mocked video/photo 
         code: 0,
         data: {
           title: 'Trending Khmer Dance',
+          author: { nickname: 'NeayNeeb Official', unique_id: 'neayneeb' },
           play: '/video/media/play/123.mp4',
           cover: '/video/cover/123.jpg',
           duration: 22,
@@ -792,6 +793,7 @@ test('extractTikTokUrl validates TikTok domains and resolves mocked video/photo 
   );
   assert.equal(videoRes.kind, 'video');
   assert.equal(videoRes.title, 'Trending Khmer Dance');
+  assert.equal(videoRes.authorName, 'NeayNeeb Official');
   assert.equal(videoRes.videoUrl, 'https://www.tikwm.com/video/media/play/123.mp4');
   assert.equal(videoRes.thumbnailUrl, 'https://www.tikwm.com/video/cover/123.jpg');
   assert.equal(videoRes.durationSec, 22);

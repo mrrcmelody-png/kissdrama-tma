@@ -362,6 +362,7 @@ export function adminImportTikTok(url: string, adminKey?: string) {
     ok: boolean;
     kind: 'video' | 'photo';
     title: string;
+    authorName?: string;
     videoUrl: string;
     thumbnailUrl: string;
     photoUrls: string[];
@@ -391,6 +392,7 @@ export function adminAddEpisode(
     is_pinned?: boolean;
     discover_tab?: string;
     search_tag?: string;
+    author_name?: string;
     duration_sec: number;
     notify_users?: boolean;
   },

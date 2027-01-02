@@ -110,6 +110,7 @@ export function AdminModal({
   const [epIsPinned, setEpIsPinned] = useState(false);
   const [epDiscoverTab, setEpDiscoverTab] = useState('');
   const [epSearchTag, setEpSearchTag] = useState('');
+  const [epAuthorName, setEpAuthorName] = useState('');
   const [epDuration, setEpDuration] = useState(60);
 
   const [busy, setBusy] = useState(false);
@@ -249,6 +250,9 @@ export function AdminModal({
       if (res.title && !epTitleKm.trim()) {
         setEpTitleKm(res.title);
       }
+      if (res.authorName) {
+        setEpAuthorName(res.authorName);
+      }
       setTiktokLinkInput('');
       setMessage(
         res.mirroredToR2
@@ -322,6 +326,7 @@ export function AdminModal({
           is_pinned: epIsPinned,
           discover_tab: epDiscoverTab.trim(),
           search_tag: epSearchTag.trim(),
+          author_name: epAuthorName.trim(),
           duration_sec: epPostKind === 'photo' ? 15 : epDuration,
           notify_users: notifyUsers,
         },
@@ -336,6 +341,7 @@ export function AdminModal({
       setEpTitleEn('');
       setEpCaption('');
       setEpSearchTag('');
+      setEpAuthorName('');
       setEpDiscoverTab('');
       setEpVideoUrl('');
       setEpThumbUrl('');

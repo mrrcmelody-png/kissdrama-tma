@@ -415,8 +415,22 @@ export const VideoSlide = memo(function VideoSlide({
   }
 
   const dramaTitle = lang === 'km' ? item.drama_title_km : item.drama_title_en;
-  const epTitle = lang === 'km' ? item.title_km : item.title_en;
-  const caption = lang === 'km' ? item.caption_km : item.caption_en;
+  const epTitle = (lang === 'km' ? item.title_km : item.title_en).trim();
+  const caption = (lang === 'km' ? item.caption_km : item.caption_en).trim();
+  const avatarSrc = item.thumbnail_url || item.drama_poster_url;
+  const rawAuthor = (item.author_name || '').trim();
+  const isGenericContainer =
+    item.drama_slug === 'linfafa-vip8-drops' ||
+    dramaTitle.includes('LinFafa VIP8');
+  const displayHeading =
+    rawAuthor || (isGenericContainer ? epTitle || dramaTitle : dramaTitle);
+  const showEp = item.show_ep_label !== false;
+  const hasSecondaryCaption =
+    rawAuthor
+      ? Boolean(caption || epTitle)
+      : isGenericContainer
+        ? Boolean(caption && caption !== epTitle)
+        : Boolean(showEp || epTitle || caption);
 
   const formatTime = (sec: number) => {
     const s = Math.max(0, Math.floor(sec));
@@ -630,12 +644,13 @@ export const VideoSlide = memo(function VideoSlide({
             type="button"
             onClick={onOpenCreatorProfile}
             className="block rounded-full bg-gradient-to-tr from-[#0099ff] via-[#25F4EE] to-[#20e89e] p-[2.5px] shadow-lg active:scale-95"
-            title={dramaTitle}
+            title={displayHeading}
           >
             <span className="block h-11 w-11 overflow-hidden rounded-full bg-black ring-2 ring-white">
               <img
-                src={item.drama_poster_url}
-                alt={dramaTitle}
+                src={avatarSrc}
+                alt={displayHeading}
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </span>
@@ -744,11 +759,12 @@ export const VideoSlide = memo(function VideoSlide({
           className={`mt-1 h-11 w-11 overflow-hidden rounded-full ring-2 ring-white/85 shadow-lg ${
             isActive && !paused ? 'animate-spin-slow' : ''
           }`}
-          aria-label={dramaTitle}
+          aria-label={displayHeading}
         >
           <img
-            src={item.drama_poster_url}
+            src={avatarSrc}
             alt=""
+            decoding="async"
             className="h-full w-full object-cover"
           />
         </button>
@@ -787,7 +803,7 @@ export const VideoSlide = memo(function VideoSlide({
               onClick={() => onOpenDramaDetail(item.drama_id)}
               className="line-clamp-1 text-left text-[15px] font-extrabold text-white"
             >
-              {dramaTitle}
+              {displayHeading}
             </button>
             {isPhotoPost && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -797,18 +813,37 @@ export const VideoSlide = memo(function VideoSlide({
             )}
           </div>
 
-          <p className="line-clamp-2 text-[13px] leading-snug text-white/90">
-            {(item.show_ep_label !== false || epTitle) && (
-              <span className="font-semibold text-white">
-                {item.show_ep_label !== false
-                  ? `${strings.epShort} ${item.episode_number}${epTitle ? ' | ' : ''}`
-                  : ''}
-                {epTitle}
-              </span>
-            )}{' '}
-            {caption}{' '}
-            <span className="font-semibold text-white/80">#{item.drama_genre}</span>
-          </p>
+          {hasSecondaryCaption && (
+            <p className="line-clamp-2 text-[13px] leading-snug text-white/90">
+              {rawAuthor ? (
+                <>
+                  {showEp && (
+                    <span className="font-semibold text-white">
+                      {strings.epShort} {item.episode_number} |{' '}
+                    </span>
+                  )}
+                  {caption || epTitle}
+                </>
+              ) : isGenericContainer ? (
+                caption
+              ) : (
+                <>
+                  {(showEp || epTitle) && (
+                    <span className="font-semibold text-white">
+                      {showEp
+                        ? `${strings.epShort} ${item.episode_number}${epTitle ? ' | ' : ''}`
+                        : ''}
+                      {epTitle}
+                    </span>
+                  )}{' '}
+                  {caption}{' '}
+                  <span className="font-semibold text-white/80">
+                    #{item.drama_genre}
+                  </span>
+                </>
+              )}
+            </p>
+          )}
 
           <div className="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-white/80">
             <button

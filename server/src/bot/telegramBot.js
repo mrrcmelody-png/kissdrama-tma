@@ -115,6 +115,7 @@ async function publishPhotoPostFromBot({
   chatId,
   captionText,
   photoUrls,
+  authorName = '',
 }) {
   const { title, caption } = splitBotCaption(captionText, 'រូបភាពថ្មី');
   const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, photoUrls[0]);
@@ -124,9 +125,9 @@ async function publishPhotoPostFromBot({
     db.prepare(`
       INSERT INTO episodes (
         drama_id, episode_number, title_en, title_km,
-        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile,
+        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, author_name,
         thumbnail_url, duration_sec
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, ?, 15)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, 15)
     `).run(
       drama.id,
       nextEpisodeNumber,
@@ -136,6 +137,7 @@ async function publishPhotoPostFromBot({
       caption,
       photoUrls[0],
       JSON.stringify(photoUrls),
+      authorName,
       photoUrls[0],
     );
     db.prepare(
@@ -235,11 +237,13 @@ export async function handleTelegramUpdate(
           chatId,
           captionText: imported.title || '',
           photoUrls: imported.photoUrls,
+          authorName: imported.authorName || '',
         });
         return;
       }
 
-      const { title, caption } = splitBotCaption(imported.title, 'វីដេអូ TikTok');
+      const cleanCaption = String(imported.title || '').trim().slice(0, 220);
+      const authorLabel = String(imported.authorName || '').trim().slice(0, 60);
       const thumbUrl = imported.thumbnailUrl || '/posters/admin-avatar.jpg';
       const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, thumbUrl);
       db.exec('BEGIN');
@@ -247,17 +251,18 @@ export async function handleTelegramUpdate(
         db.prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, author_name,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, 1, 0, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, 1, 0, ?, ?, ?)
         `).run(
           drama.id,
           nextEpisodeNumber,
-          title,
-          title,
-          caption,
-          caption,
+          cleanCaption || authorLabel || 'វីដេអូ TikTok',
+          cleanCaption || authorLabel || 'វីដេអូ TikTok',
+          cleanCaption,
+          cleanCaption,
           imported.videoUrl,
+          authorLabel,
           thumbUrl,
           imported.durationSec,
         );
@@ -276,7 +281,7 @@ export async function handleTelegramUpdate(
         : null;
       await callTelegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: `✅ បានទាញវីដេអូពី TikTok និងផុសរួចរាល់!\n📌 ${title} (${imported.durationSec}s)`,
+        text: `✅ បានទាញវីដេអូពី TikTok និងផុសរួចរាល់!\n👤 ${authorLabel || 'TikTok'}\n📌 ${cleanCaption || authorLabel || 'វីដេអូ TikTok'} (${imported.durationSec}s)`,
         reply_markup: launchUrl
           ? {
               inline_keyboard: [

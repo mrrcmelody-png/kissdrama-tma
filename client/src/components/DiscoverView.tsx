@@ -449,12 +449,16 @@ export function DiscoverView({
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-neutral-500">
                     <div className="flex min-w-0 items-center gap-1.5">
                       <img
-                        src={adminPhotoUrl}
+                        src={
+                          (item.author_name || '').trim() && item.thumbnail_url
+                            ? item.thumbnail_url
+                            : adminPhotoUrl
+                        }
                         alt=""
                         className="h-4 w-4 shrink-0 rounded-full object-cover"
                       />
                       <span className="truncate font-medium text-neutral-700">
-                        {adminName}
+                        {(item.author_name || '').trim() || adminName}
                       </span>
                     </div>
                     <span className="inline-flex shrink-0 items-center gap-1 font-medium text-neutral-600">

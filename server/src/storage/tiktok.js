@@ -98,6 +98,11 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
     origin,
   );
   const title = String(data.title || '').trim().slice(0, 220);
+  const authorName = String(
+    data.author?.nickname || data.author?.unique_id || '',
+  )
+    .trim()
+    .slice(0, 60);
   const durationSec = Math.max(5, Math.round(Number(data.duration) || 30));
 
   if (images.length === 0 && !playUrl) {
@@ -107,6 +112,7 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
   return {
     kind: images.length > 0 ? 'photo' : 'video',
     title,
+    authorName,
     playUrl,
     coverUrl,
     images,
@@ -155,6 +161,11 @@ async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
     item.video?.originCover || item.video?.cover || '',
   ).trim();
   const title = String(item.desc || '').trim().slice(0, 220);
+  const authorName = String(
+    item.author?.nickname || item.author?.uniqueId || '',
+  )
+    .trim()
+    .slice(0, 60);
   const durationSec = Math.max(5, Math.round(Number(item.video?.duration) || 30));
 
   if (images.length === 0 && !playUrl) {
@@ -163,6 +174,8 @@ async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
 
   return {
     kind: images.length > 0 ? 'photo' : 'video',
+    title,
+    authorName,
     title,
     playUrl,
     coverUrl,
@@ -201,6 +214,7 @@ export async function resolveAndImportTikTokMedia(
     return {
       kind: resolved.kind,
       title: resolved.title,
+      authorName: resolved.authorName || '',
       videoUrl: resolved.kind === 'photo' ? resolved.images[0] : resolved.playUrl,
       thumbnailUrl:
         resolved.coverUrl ||
@@ -236,6 +250,7 @@ export async function resolveAndImportTikTokMedia(
     return {
       kind: 'photo',
       title: resolved.title,
+      authorName: resolved.authorName || '',
       videoUrl: mirroredPhotos[0],
       thumbnailUrl: mirroredPhotos[0],
       photoUrls: mirroredPhotos,
@@ -286,6 +301,7 @@ export async function resolveAndImportTikTokMedia(
   return {
     kind: 'video',
     title: resolved.title,
+    authorName: resolved.authorName || '',
     videoUrl: mirroredVideoUrl,
     thumbnailUrl: mirroredThumbUrl,
     photoUrls: [],

@@ -176,6 +176,7 @@ export function createDramasRouter(db, requireAuth, store = null) {
           is_pinned: Boolean(ep.is_pinned),
           discover_tab: ep.discover_tab || '',
           search_tag: ep.search_tag || '',
+          author_name: ep.author_name || '',
           real_views_count: ep.real_views_count ?? 0,
           is_liked: likedEpisodeIds.has(ep.id),
         };
