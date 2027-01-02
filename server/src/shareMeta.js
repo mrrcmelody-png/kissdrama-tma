@@ -33,6 +33,8 @@ function isPreviewRasterImage(url) {
   if (clean.endsWith('.svg')) return false;
   if (/\.(mp4|webm|mov|m4v|m3u8|mp3|aac|ogg|wav)$/i.test(clean)) return false;
   if (clean.includes('/videos/')) return false;
+  // Avoid hotlink/expiry-gated TikTok CDN links in Open Graph; prefer mirrored R2 or local assets
+  if (clean.includes('tiktokcdn')) return false;
   return (
     raw.startsWith('https://') ||
     raw.startsWith('http://') ||
@@ -183,6 +185,8 @@ export function buildOgMetaBlock(meta) {
     `<meta property="og:description" content="${safeDesc}" />`,
     `<meta property="og:image" content="${safeImg}" />`,
     `<meta property="og:image:secure_url" content="${safeImg}" />`,
+    `<meta property="og:image:width" content="1200" />`,
+    `<meta property="og:image:height" content="630" />`,
     `<meta property="og:image:alt" content="${safeTitle}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${safeTitle}" />`,
