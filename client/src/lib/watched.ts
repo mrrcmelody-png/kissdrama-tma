@@ -77,13 +77,46 @@ function getSessionWeight(weights: Map<number, number>, id: number): number {
   return w;
 }
 
+export function isEromeItem(item: {
+  source_domain?: string | null;
+  author_name?: string | null;
+  video_url?: string | null;
+  thumbnail_url?: string | null;
+  caption_en?: string | null;
+  caption_km?: string | null;
+  photo_urls?: string[];
+}): boolean {
+  if ((item.source_domain || '').toLowerCase().includes('erome')) return true;
+  if ((item.author_name || '').toLowerCase().includes('erome')) return true;
+  if ((item.video_url || '').toLowerCase().includes('erome.com')) return true;
+  if ((item.thumbnail_url || '').toLowerCase().includes('erome.com')) return true;
+  if (
+    Array.isArray(item.photo_urls) &&
+    item.photo_urls.some((u) => String(u).toLowerCase().includes('erome.com'))
+  ) {
+    return true;
+  }
+  const cap = `${item.caption_en || ''} ${item.caption_km || ''}`.toLowerCase();
+  return cap.includes('erome') || cap.includes('visit the page to see this album');
+}
+
 /**
- * Randomly shuffle feed per Mini App launch (prioritizing unwatched items) and place
- * the starting random item at `initialIndex >= 1` when >= 2 items exist so users can
- * immediately swipe both DOWN and UP on Android/iOS without hitting scrollTop = 0.
+ * Randomly shuffle feed per Mini App launch (prioritizing unwatched non-EroMe first,
+ * placing any EroMe post randomly at the 2nd or 3rd position rather than 1st),
+ * and start at `initialIndex >= 1` when >= 2 items exist for bidirectional Android swipe.
  */
 export function buildSessionFeed<
-  T extends { id: number; is_watched?: boolean },
+  T extends {
+    id: number;
+    is_watched?: boolean;
+    source_domain?: string | null;
+    author_name?: string | null;
+    video_url?: string | null;
+    thumbnail_url?: string | null;
+    caption_en?: string | null;
+    caption_km?: string | null;
+    photo_urls?: string[];
+  },
 >(
   items: T[],
   localWatched: Set<number> | undefined,
@@ -92,49 +125,116 @@ export function buildSessionFeed<
   if (items.length === 0) return { feed: [], initialIndex: 0 };
 
   const watched = localWatched ?? getWatchedEpisodeIds();
-  const unwatched: T[] = [];
-  const seen: T[] = [];
+  const sortBySession = (list: T[]) =>
+    list.sort(
+      (a, b) =>
+        getSessionWeight(sessionWeights, a.id) -
+        getSessionWeight(sessionWeights, b.id),
+    );
+
+  const nonEromeUnwatched: T[] = [];
+  const nonEromeSeen: T[] = [];
+  const eromeUnwatched: T[] = [];
+  const eromeSeen: T[] = [];
+
   for (const item of items) {
-    if (item.is_watched || watched.has(item.id)) {
-      seen.push(item);
+    const isSeen = Boolean(item.is_watched || watched.has(item.id));
+    if (isEromeItem(item)) {
+      (isSeen ? eromeSeen : eromeUnwatched).push(item);
     } else {
-      unwatched.push(item);
+      (isSeen ? nonEromeSeen : nonEromeUnwatched).push(item);
     }
   }
 
-  unwatched.sort(
-    (a, b) =>
-      getSessionWeight(sessionWeights, a.id) -
-      getSessionWeight(sessionWeights, b.id),
-  );
-  seen.sort(
-    (a, b) =>
-      getSessionWeight(sessionWeights, a.id) -
-      getSessionWeight(sessionWeights, b.id),
-  );
+  sortBySession(nonEromeUnwatched);
+  sortBySession(nonEromeSeen);
+  sortBySession(eromeUnwatched);
+  sortBySession(eromeSeen);
+
+  const nonEromePool = [...nonEromeUnwatched, ...nonEromeSeen];
+  const eromePool = [...eromeUnwatched, ...eromeSeen];
 
   if (items.length < 2) {
-    return { feed: [...unwatched, ...seen], initialIndex: 0 };
+    return { feed: [...nonEromePool, ...eromePool], initialIndex: 0 };
   }
 
-  const primary = unwatched[0] ?? seen[0];
-  const restUnwatched = unwatched.length > 0 ? unwatched.slice(1) : [];
-  const restSeen = unwatched.length > 0 ? seen : seen.slice(1);
-
-  if (restSeen.length > 0) {
-    const beforeCount = Math.ceil(restSeen.length / 2);
-    const beforePrimary = restSeen.slice(0, beforeCount);
-    const afterPrimary = [...restUnwatched, ...restSeen.slice(beforeCount)];
+  // Fallback when all items are EroMe
+  if (nonEromePool.length === 0) {
+    const primary = eromePool[0];
+    const rest = eromePool.slice(1);
+    const half = Math.ceil(rest.length / 2);
+    const beforePrimary = rest.slice(0, half);
+    const afterPrimary = rest.slice(half);
     return {
       feed: [...beforePrimary, primary, ...afterPrimary],
       initialIndex: beforePrimary.length,
     };
   }
 
-  // All items are unwatched: split so primary is in the middle with random unwatched items above and below
-  const half = Math.ceil(restUnwatched.length / 2);
-  const beforePrimary = restUnwatched.slice(0, half);
-  const afterPrimary = restUnwatched.slice(half);
+  const primary = nonEromePool[0];
+  const remainingNonErome = nonEromePool.slice(1);
+
+  if (eromePool.length === 0) {
+    const seenSplitPool =
+      nonEromeUnwatched.length > 0 ? nonEromeSeen : nonEromePool.slice(1);
+    if (seenSplitPool.length > 0 && nonEromeUnwatched.length > 0) {
+      const beforeCount = Math.ceil(seenSplitPool.length / 2);
+      const beforePrimary = seenSplitPool.slice(0, beforeCount);
+      const afterPrimary = [
+        ...nonEromeUnwatched.slice(1),
+        ...seenSplitPool.slice(beforeCount),
+      ];
+      return {
+        feed: [...beforePrimary, primary, ...afterPrimary],
+        initialIndex: beforePrimary.length,
+      };
+    }
+    const half = Math.ceil(remainingNonErome.length / 2);
+    const beforePrimary = remainingNonErome.slice(0, half);
+    const afterPrimary = remainingNonErome.slice(half);
+    return {
+      feed: [...beforePrimary, primary, ...afterPrimary],
+      initialIndex: beforePrimary.length,
+    };
+  }
+
+  // Reserve trailing non-EroMe items before primary for swipe-down, keeping at least 1 for 3rd-slot option if possible
+  let beforePrimary: T[] = [];
+  let forwardNonErome: T[] = [];
+  if (remainingNonErome.length >= 2) {
+    const beforeCount = Math.max(1, Math.floor(remainingNonErome.length / 2));
+    forwardNonErome = remainingNonErome.slice(0, remainingNonErome.length - beforeCount);
+    beforePrimary = remainingNonErome.slice(remainingNonErome.length - beforeCount);
+  } else {
+    forwardNonErome = remainingNonErome;
+  }
+
+  // Place featured EroMe item randomly at 2nd slot (index 0 of afterPrimary) or 3rd slot (index 1)
+  const featuredErome = eromePool[0];
+  const restErome = eromePool.slice(1);
+  const preferThirdSlot =
+    forwardNonErome.length >= 1 &&
+    getSessionWeight(sessionWeights, featuredErome.id) >= 0.5;
+  const eromeInsertIdx = preferThirdSlot ? 1 : 0;
+
+  const afterPrimary = [
+    ...forwardNonErome.slice(0, eromeInsertIdx),
+    featuredErome,
+    ...forwardNonErome.slice(eromeInsertIdx),
+  ];
+
+  // Spread any extra EroMe items evenly behind non-EroMe items
+  for (let i = 0; i < restErome.length; i += 1) {
+    if (beforePrimary.length === 0) {
+      beforePrimary.push(restErome[i]);
+    } else {
+      afterPrimary.push(restErome[i]);
+    }
+  }
+  if (beforePrimary.length === 0 && afterPrimary.length > 1) {
+    beforePrimary.push(afterPrimary.pop()!);
+  }
+
   return {
     feed: [...beforePrimary, primary, ...afterPrimary],
     initialIndex: beforePrimary.length,

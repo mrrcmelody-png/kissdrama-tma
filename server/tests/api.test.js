@@ -907,6 +907,7 @@ test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gall
   );
   assert.equal(webPhotoRes.kind, 'photo');
   assert.equal(webPhotoRes.authorName, 'georgy156');
+  assert.equal(webPhotoRes.sourceDomain, 'gallery.example.com');
   assert.equal(webPhotoRes.authorAvatarUrl, 'https://cdn.example.com/u/georgy.jpg');
   assert.deepEqual(webPhotoRes.photoUrls, [
     'https://cdn.example.com/p1.jpg',

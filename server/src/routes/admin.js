@@ -445,6 +445,10 @@ export function createAdminRouter(db, config, store = null) {
     const authorName = String(body.author_name || '').trim().slice(0, 60);
     const rawAuthorPhotoUrl = String(body.author_photo_url || '').trim();
     const authorPhotoUrl = isSafeMediaUrl(rawAuthorPhotoUrl) ? rawAuthorPhotoUrl : '';
+    const sourceDomain = String(body.source_domain || '')
+      .trim()
+      .toLowerCase()
+      .slice(0, 80);
     const rawAudioUrl = String(body.audio_url || '').trim();
     const audioUrl = isSafeMediaUrl(rawAudioUrl) ? rawAudioUrl : '';
     const durationSec = Math.max(5, Number(body.duration_sec) || 60);
@@ -455,9 +459,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag, author_name, author_photo_url, audio_url,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag, author_name, author_photo_url, source_domain, audio_url,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -477,6 +481,7 @@ export function createAdminRouter(db, config, store = null) {
           searchTag,
           authorName,
           authorPhotoUrl,
+          sourceDomain,
           audioUrl,
           thumbUrl,
           durationSec,

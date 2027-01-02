@@ -70,6 +70,7 @@ export interface Episode {
   search_tag?: string;
   author_name?: string;
   author_photo_url?: string;
+  source_domain?: string;
   audio_url?: string;
   thumbnail_url: string;
   duration_sec: number;

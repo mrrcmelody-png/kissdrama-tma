@@ -119,6 +119,7 @@ export function createEpisodesRouter(
         search_tag: row.search_tag || '',
         author_name: row.author_name || '',
         author_photo_url: row.author_photo_url || '',
+        source_domain: row.source_domain || '',
         audio_url: row.audio_url || '',
         real_views_count: (row.real_views_count ?? 0) + pending,
         is_liked: likedSet.has(row.id),

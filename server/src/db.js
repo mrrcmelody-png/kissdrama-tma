@@ -76,6 +76,7 @@ export function initDatabase(dbPath) {
       search_tag TEXT NOT NULL DEFAULT '',
       author_name TEXT NOT NULL DEFAULT '',
       author_photo_url TEXT NOT NULL DEFAULT '',
+      source_domain TEXT NOT NULL DEFAULT '',
       audio_url TEXT NOT NULL DEFAULT '',
       thumbnail_url TEXT NOT NULL,
       duration_sec INTEGER NOT NULL DEFAULT 60,
@@ -198,6 +199,9 @@ export function initDatabase(dbPath) {
   }
   if (!epCols.some((c) => c.name === 'author_photo_url')) {
     db.exec("ALTER TABLE episodes ADD COLUMN author_photo_url TEXT NOT NULL DEFAULT '';");
+  }
+  if (!epCols.some((c) => c.name === 'source_domain')) {
+    db.exec("ALTER TABLE episodes ADD COLUMN source_domain TEXT NOT NULL DEFAULT '';");
   }
   if (!epCols.some((c) => c.name === 'audio_url')) {
     db.exec("ALTER TABLE episodes ADD COLUMN audio_url TEXT NOT NULL DEFAULT '';");

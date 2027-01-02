@@ -119,6 +119,7 @@ async function publishPhotoPostFromBot({
   thumbnailUrl = '',
   authorName = '',
   authorAvatarUrl = '',
+  sourceDomain = '',
   audioUrl = '',
 }) {
   const firstVideo = photoUrls.find((u) => isVideoMediaUrl(u)) || '';
@@ -140,9 +141,9 @@ async function publishPhotoPostFromBot({
     db.prepare(`
       INSERT INTO episodes (
         drama_id, episode_number, title_en, title_km,
-        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, author_name, author_photo_url, audio_url,
+        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, author_name, author_photo_url, source_domain, audio_url,
         thumbnail_url, duration_sec
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, ?, ?, ?, ?)
     `).run(
       drama.id,
       nextEpisodeNumber,
@@ -154,6 +155,7 @@ async function publishPhotoPostFromBot({
       JSON.stringify(photoUrls),
       authorName,
       authorAvatarUrl,
+      sourceDomain,
       audioUrl,
       safeThumb,
       firstVideo ? 60 : 15,
@@ -263,6 +265,7 @@ export async function handleTelegramUpdate(
           thumbnailUrl: imported.thumbnailUrl || '',
           authorName: imported.authorName || '',
           authorAvatarUrl: imported.authorAvatarUrl || '',
+          sourceDomain: imported.sourceDomain || '',
           audioUrl: imported.audioUrl || '',
         });
         return;
@@ -274,6 +277,7 @@ export async function handleTelegramUpdate(
         .slice(0, 220);
       const authorLabel = String(imported.authorName || '').trim().slice(0, 60);
       const authorAvatarUrl = String(imported.authorAvatarUrl || '').trim();
+      const sourceDomain = String(imported.sourceDomain || '').trim().toLowerCase().slice(0, 80);
       const thumbUrl = imported.thumbnailUrl || '/posters/admin-avatar.jpg';
       const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, thumbUrl);
       db.exec('BEGIN');
@@ -281,9 +285,9 @@ export async function handleTelegramUpdate(
         db.prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, author_name, author_photo_url,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, author_name, author_photo_url, source_domain,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, 1, 0, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, 1, 0, ?, ?, ?, ?, ?)
         `).run(
           drama.id,
           nextEpisodeNumber,
@@ -294,6 +298,7 @@ export async function handleTelegramUpdate(
           imported.videoUrl,
           authorLabel,
           authorAvatarUrl,
+          sourceDomain,
           thumbUrl,
           imported.durationSec,
         );

@@ -232,6 +232,7 @@ export async function resolveAndImportTikTokMedia(
       title: resolved.title,
       authorName: resolved.authorName || '',
       authorAvatarUrl: resolved.authorAvatarUrl || '',
+      sourceDomain: 'tiktok.com',
       videoUrl: resolved.kind === 'photo' ? resolved.images[0] : resolved.playUrl,
       thumbnailUrl:
         resolved.coverUrl ||
@@ -329,6 +330,7 @@ export async function resolveAndImportTikTokMedia(
       title: resolved.title,
       authorName: resolved.authorName || '',
       authorAvatarUrl: mirroredAuthorAvatar,
+      sourceDomain: 'tiktok.com',
       videoUrl: mirroredPhotos[0],
       thumbnailUrl: mirroredPhotos[0],
       audioUrl: mirroredAudioUrl,
@@ -382,6 +384,7 @@ export async function resolveAndImportTikTokMedia(
     title: resolved.title,
     authorName: resolved.authorName || '',
     authorAvatarUrl: mirroredAuthorAvatar,
+    sourceDomain: 'tiktok.com',
     videoUrl: mirroredVideoUrl,
     thumbnailUrl: mirroredThumbUrl,
     audioUrl: '',
