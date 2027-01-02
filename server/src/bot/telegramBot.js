@@ -107,6 +107,32 @@ function syncAfterBotWrite(db, store, config) {
   }
 }
 
+function parseBotFloatingAdFlag(text) {
+  const raw = String(text || '');
+  const hasFlag = /(?:^|\s)(?:#ad|\/ad)\b/i.test(raw);
+  const cleaned = raw.replace(/(?:^|\s)(?:#ad|\/ad)\b/gi, ' ').trim();
+  return { showFloatingAd: hasFlag, cleanedText: cleaned };
+}
+
+function buildBotPostKeyboard(launchUrl, episodeId, showFloatingAd) {
+  const rows = [];
+  if (launchUrl) {
+    rows.push([{ text: '▶️ បើកមើលក្នុង App', web_app: { url: launchUrl } }]);
+  }
+  if (episodeId) {
+    const nextVal = showFloatingAd ? 0 : 1;
+    rows.push([
+      {
+        text: showFloatingAd
+          ? '📢 Floating AD: បើក ✅ (ចុចដើម្បីបិទ)'
+          : '📢 បើក Floating AD (ចុចដើម្បីបើក)',
+        callback_data: `toggle_ad:${episodeId}:${nextVal}`,
+      },
+    ]);
+  }
+  return rows.length > 0 ? { inline_keyboard: rows } : undefined;
+}
+
 async function publishPhotoPostFromBot({
   db,
   store,
@@ -121,6 +147,7 @@ async function publishPhotoPostFromBot({
   authorAvatarUrl = '',
   sourceDomain = '',
   audioUrl = '',
+  showFloatingAd = false,
 }) {
   const firstVideo = photoUrls.find((u) => isVideoMediaUrl(u)) || '';
   const firstImage = photoUrls.find((u) => !isVideoMediaUrl(u)) || '';
@@ -133,17 +160,20 @@ async function publishPhotoPostFromBot({
     : firstVideo
       ? 'វីដេអូអូសមើលថ្មី'
       : 'រូបភាពថ្មី';
-  const { title, caption } = splitBotCaption(captionText, fallbackTitle);
+  const { showFloatingAd: flagInCaption, cleanedText } = parseBotFloatingAdFlag(captionText);
+  const enableFloatingAd = Boolean(showFloatingAd || flagInCaption);
+  const { title, caption } = splitBotCaption(cleanedText, fallbackTitle);
   const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, safeThumb);
 
+  let insertedEpisodeId = 0;
   db.exec('BEGIN');
   try {
-    db.prepare(`
+    const info = db.prepare(`
       INSERT INTO episodes (
         drama_id, episode_number, title_en, title_km,
-        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, author_name, author_photo_url, source_domain, audio_url,
+        caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, show_floating_ad, author_name, author_photo_url, source_domain, audio_url,
         thumbnail_url, duration_sec
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       drama.id,
       nextEpisodeNumber,
@@ -153,6 +183,7 @@ async function publishPhotoPostFromBot({
       caption,
       firstVideo || photoUrls[0],
       JSON.stringify(photoUrls),
+      enableFloatingAd ? 1 : 0,
       authorName,
       authorAvatarUrl,
       sourceDomain,
@@ -160,6 +191,7 @@ async function publishPhotoPostFromBot({
       safeThumb,
       firstVideo ? 60 : 15,
     );
+    insertedEpisodeId = Number(info.lastInsertRowid);
     db.prepare(
       'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
     ).run(drama.id, drama.id);
@@ -182,11 +214,7 @@ async function publishPhotoPostFromBot({
   await callTelegramApi(botToken, 'sendMessage', {
     chat_id: chatId,
     text: `✅ បានផុស${kindLabel} ចូល LinFafa VIP8 រួចរាល់!\n📌 ${title}`,
-    reply_markup: launchUrl
-      ? {
-          inline_keyboard: [[{ text: '👀 បើកមើលក្នុង App', web_app: { url: launchUrl } }]],
-        }
-      : undefined,
+    reply_markup: buildBotPostKeyboard(launchUrl, insertedEpisodeId, enableFloatingAd),
   });
 }
 
@@ -194,6 +222,67 @@ export async function handleTelegramUpdate(
   update,
   { botToken, webAppUrl = '', db = null, store = null, config = null },
 ) {
+  const cb = update?.callback_query;
+  if (cb?.data && db) {
+    const senderId = String(cb.from?.id || '');
+    const adminIds = Array.isArray(config?.adminTelegramIds)
+      ? config.adminTelegramIds
+      : [];
+    if (!adminIds.includes(senderId)) {
+      await callTelegramApi(botToken, 'answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text: 'Admin only',
+        show_alert: false,
+      }).catch(() => {});
+      return;
+    }
+
+    const match = /^toggle_ad:(\d+):(0|1)$/.exec(String(cb.data));
+    if (match) {
+      const episodeId = Number(match[1]);
+      const nextVal = Number(match[2]) === 1 ? 1 : 0;
+      const ep = db
+        .prepare('SELECT id, drama_id, episode_number FROM episodes WHERE id = ?')
+        .get(episodeId);
+      if (!ep) {
+        await callTelegramApi(botToken, 'answerCallbackQuery', {
+          callback_query_id: cb.id,
+          text: 'រកមិនឃើញផុសនេះទេ',
+          show_alert: false,
+        }).catch(() => {});
+        return;
+      }
+
+      db.prepare('UPDATE episodes SET show_floating_ad = ? WHERE id = ?').run(
+        nextVal,
+        episodeId,
+      );
+      syncAfterBotWrite(db, store, config);
+
+      const launchUrl = webAppUrl?.startsWith('https://')
+        ? `${webAppUrl.replace(/\/+$/, '')}/?drama=${ep.drama_id}&ep=${ep.episode_number}`
+        : null;
+      const chatId = cb.message?.chat?.id;
+      const messageId = cb.message?.message_id;
+      if (chatId && messageId) {
+        await callTelegramApi(botToken, 'editMessageReplyMarkup', {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: buildBotPostKeyboard(launchUrl, episodeId, nextVal === 1),
+        }).catch(() => {});
+      }
+      await callTelegramApi(botToken, 'answerCallbackQuery', {
+        callback_query_id: cb.id,
+        text:
+          nextVal === 1
+            ? '📢 បានបើក Floating AD លើផុសនេះហើយ!'
+            : '✅ បានបិទ Floating AD លើផុសនេះហើយ',
+        show_alert: false,
+      }).catch(() => {});
+    }
+    return;
+  }
+
   const msg = update?.message;
   if (!msg) return;
 
@@ -250,6 +339,8 @@ export async function handleTelegramUpdate(
       : [];
     if (!adminIds.includes(senderId)) return;
 
+    const { showFloatingAd: enableFloatingAd } = parseBotFloatingAdFlag(msg.text);
+
     try {
       const imported = await resolveAndImportWebMedia(webLink, config?.r2);
       if (imported.photoUrls && imported.photoUrls.length > 0) {
@@ -267,6 +358,7 @@ export async function handleTelegramUpdate(
           authorAvatarUrl: imported.authorAvatarUrl || '',
           sourceDomain: imported.sourceDomain || '',
           audioUrl: imported.audioUrl || '',
+          showFloatingAd: enableFloatingAd,
         });
         return;
       }
@@ -280,14 +372,15 @@ export async function handleTelegramUpdate(
       const sourceDomain = String(imported.sourceDomain || '').trim().toLowerCase().slice(0, 80);
       const thumbUrl = imported.thumbnailUrl || '/posters/admin-avatar.jpg';
       const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, thumbUrl);
+      let insertedEpisodeId = 0;
       db.exec('BEGIN');
       try {
-        db.prepare(`
+        const info = db.prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, author_name, author_photo_url, source_domain,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, show_floating_ad, author_name, author_photo_url, source_domain,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, 1, 0, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, 1, 0, ?, ?, ?, ?, ?, ?)
         `).run(
           drama.id,
           nextEpisodeNumber,
@@ -296,12 +389,14 @@ export async function handleTelegramUpdate(
           cleanCaption,
           cleanCaption,
           imported.videoUrl,
+          enableFloatingAd ? 1 : 0,
           authorLabel,
           authorAvatarUrl,
           sourceDomain,
           thumbUrl,
           imported.durationSec,
         );
+        insertedEpisodeId = Number(info.lastInsertRowid);
         db.prepare(
           'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
         ).run(drama.id, drama.id);
@@ -318,13 +413,7 @@ export async function handleTelegramUpdate(
       await callTelegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
         text: `✅ បានទាញវីដេអូពី Link និងផុសរួចរាល់!\n👤 ${authorLabel || 'Web'}\n📌 ${cleanTitle || cleanCaption || 'វីដេអូថ្មី'} (${imported.durationSec}s)`,
-        reply_markup: launchUrl
-          ? {
-              inline_keyboard: [
-                [{ text: '▶️ បើកមើលក្នុង App', web_app: { url: launchUrl } }],
-              ],
-            }
-          : undefined,
+        reply_markup: buildBotPostKeyboard(launchUrl, insertedEpisodeId, enableFloatingAd),
       });
     } catch (err) {
       await callTelegramApi(botToken, 'sendMessage', {
@@ -439,18 +528,22 @@ function enqueueMediaGroupItem(
       return;
     }
 
-    const { title, caption } = splitBotCaption(msg.caption, 'វីដេអូថ្មី');
+    const { showFloatingAd: enableFloatingAd, cleanedText } = parseBotFloatingAdFlag(
+      msg.caption || '',
+    );
+    const { title, caption } = splitBotCaption(cleanedText, 'វីដេអូថ្មី');
     const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, thumbUrl);
     const durationSec = Math.max(5, Math.round(Number(videoMedia.duration) || 60));
 
+    let insertedEpisodeId = 0;
     db.exec('BEGIN');
     try {
-      db.prepare(`
+      const info = db.prepare(`
         INSERT INTO episodes (
           drama_id, episode_number, title_en, title_km,
-          caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile,
+          caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_floating_ad,
           thumbnail_url, duration_sec
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, ?, ?, ?)
       `).run(
         drama.id,
         nextEpisodeNumber,
@@ -459,9 +552,11 @@ function enqueueMediaGroupItem(
         caption,
         caption,
         publicVideoUrl,
+        enableFloatingAd ? 1 : 0,
         thumbUrl,
         durationSec,
       );
+      insertedEpisodeId = Number(info.lastInsertRowid);
       db.prepare(
         'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
       ).run(drama.id, drama.id);
@@ -479,11 +574,7 @@ function enqueueMediaGroupItem(
     await callTelegramApi(botToken, 'sendMessage', {
       chat_id: chatId,
       text: `✅ បានផុសវីដេអូចូល LinFafa VIP8 រួចរាល់!\n📌 ${title} (${durationSec}s)`,
-      reply_markup: launchUrl
-        ? {
-            inline_keyboard: [[{ text: '▶️ បើកមើលក្នុង App', web_app: { url: launchUrl } }]],
-          }
-        : undefined,
+      reply_markup: buildBotPostKeyboard(launchUrl, insertedEpisodeId, enableFloatingAd),
     });
     return;
   }
@@ -618,7 +709,7 @@ export async function registerTelegramWebhook({
   const result = await callTelegramApi(botToken, 'setWebhook', {
     url: webhookUrl,
     secret_token: secretToken,
-    allowed_updates: ['message'],
+    allowed_updates: ['message', 'callback_query'],
     drop_pending_updates: false,
   });
   console.log('[bot] Telegram webhook registered:', webhookUrl, result.ok);
@@ -646,7 +737,7 @@ export function startTelegramBotPoller({
         const data = await callTelegramApi(botToken, 'getUpdates', {
           offset,
           timeout: 25,
-          allowed_updates: ['message'],
+          allowed_updates: ['message', 'callback_query'],
         });
         if (data.ok && Array.isArray(data.result)) {
           for (const update of data.result) {

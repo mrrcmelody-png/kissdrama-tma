@@ -276,8 +276,8 @@ export function AdminModal({
       setTiktokLinkInput('');
       setMessage(
         res.mirroredToR2
-          ? '✅ បានទាញមាតិកា និងរក្សាទុកចូល R2 រួចរាល់! ចុច «ផុសឥឡូវនេះ» បានភ្លាម។'
-          : '✅ បានទាញវីដេអូ/រូបភាពពី Link រួចរាល់! ចុច «ផុសឥឡូវនេះ» បានភ្លាម។',
+          ? '✅ បានទាញមាតិកា និងរក្សាទុកចូល R2 រួចរាល់! អាចគ្រីស «📢 លោត Floating AD» ហើយចុច «ផុសឥឡូវនេះ» បានភ្លាម។'
+          : '✅ បានទាញវីដេអូ/រូបភាពពី Link រួចរាល់! អាចគ្រីស «📢 លោត Floating AD» ហើយចុច «ផុសឥឡូវនេះ» បានភ្លាម។',
       );
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to import URL media');
@@ -1373,6 +1373,15 @@ export function AdminModal({
                         {importingTikTok ? 'កំពុងទាញ...' : 'ទាញមាតិកា'}
                       </button>
                     </div>
+                    <label className="flex items-center gap-2 pt-1 text-[11px] font-semibold text-[#38BDF8]">
+                      <input
+                        type="checkbox"
+                        checked={epShowFloatingAd}
+                        onChange={(e) => setEpShowFloatingAd(e.target.checked)}
+                        className="accent-[#2AABEE]"
+                      />
+                      <span>📢 លោត Floating AD (Telegram ឆាតលើវីដេអូ/រូបភាព)</span>
+                    </label>
                   </div>
 
                   {/* Video vs Photo Carousel switcher */}
