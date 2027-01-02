@@ -171,7 +171,12 @@ export function AdminProfileModal({
               <h1 className="truncate text-[23px] leading-tight font-black tracking-tight text-black">
                 {adminName}
               </h1>
-              <BadgeCheck className="h-5 w-5 shrink-0 fill-[#20D5EC] text-white" />
+              <BadgeCheck
+                className="animate-verify-rainbow h-[21px] w-[21px] shrink-0"
+                fill="currentColor"
+                stroke="#ffffff"
+                strokeWidth={2.2}
+              />
             </div>
 
             <button

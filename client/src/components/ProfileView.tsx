@@ -213,7 +213,12 @@ export function ProfileView({
               <h1 className="truncate text-[23px] leading-[1.15] font-extrabold tracking-tight text-black">
                 {adminName}
               </h1>
-              <BadgeCheck className="h-[18px] w-[18px] shrink-0 fill-[#20D5EC] text-white" />
+              <BadgeCheck
+                className="animate-verify-rainbow h-[19px] w-[19px] shrink-0"
+                fill="currentColor"
+                stroke="#ffffff"
+                strokeWidth={2.2}
+              />
               <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 ring-2 ring-emerald-100" />
             </button>
 

@@ -163,3 +163,30 @@
 .animate-chat-bob {
   animation: chatFloatBob 2.6s ease-in-out infinite;
 }
+
+@keyframes verifyColorCycle {
+  0%, 100% {
+    color: #20d5ec;
+  }
+  16.6% {
+    color: #2aabee;
+  }
+  33.3% {
+    color: #8b5cf6;
+  }
+  50% {
+    color: #fe2c55;
+  }
+  66.6% {
+    color: #f59e0b;
+  }
+  83.3% {
+    color: #10b981;
+  }
+}
+
+.animate-verify-rainbow {
+  animation:
+    spinSlow 4s linear infinite,
+    verifyColorCycle 6s ease-in-out infinite;
+}
