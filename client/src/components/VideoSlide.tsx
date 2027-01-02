@@ -52,7 +52,6 @@ export const VideoSlide = memo(function VideoSlide({
   onCycleSpeed,
   onLike,
   onToggleFavorite,
-  onOpenEpisodes,
   onOpenComments,
   onOpenDramaDetail,
   onOpenCreatorProfile,
@@ -1005,34 +1004,24 @@ export const VideoSlide = memo(function VideoSlide({
             </p>
           )}
 
-          <div className="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-white/80">
-            <button
-              type="button"
-              onClick={() => onOpenEpisodes(item.drama_id, item.episode_number)}
-              className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-bold text-white"
-            >
-              {strings.allEpisodes} ({item.drama_total_episodes})
-            </button>
+          {!isPhotoPost && (
+            <div className="flex items-center gap-2 pt-0.5 text-[11px] font-semibold text-white/80">
+              <button
+                type="button"
+                onClick={onCycleSpeed}
+                className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white"
+              >
+                {playbackRate}x
+              </button>
 
-            {!isPhotoPost && (
-              <>
-                <button
-                  type="button"
-                  onClick={onCycleSpeed}
-                  className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] font-bold text-white"
-                >
-                  {playbackRate}x
-                </button>
-
-                <span
-                  ref={timeTextRef}
-                  className="text-[10px] tabular-nums text-white/65"
-                >
-                  00:00 / {formatTime(duration)}
-                </span>
-              </>
-            )}
-          </div>
+              <span
+                ref={timeTextRef}
+                className="text-[10px] tabular-nums text-white/65"
+              >
+                00:00 / {formatTime(duration)}
+              </span>
+            </div>
+          )}
         </div>
 
         {!isPhotoPost && (
