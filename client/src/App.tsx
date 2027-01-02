@@ -43,7 +43,7 @@ const ShareSheet = lazy(() =>
   import('./components/ShareSheet').then((m) => ({ default: m.ShareSheet })),
 );
 
-const FEED_CACHE_KEY = 'kissdrama_feed_cache_v1';
+const FEED_CACHE_KEY = 'kissdrama_feed_cache_v2';
 const DRAMAS_CACHE_KEY = 'kissdrama_dramas_cache_v1';
 const ADMIN_PROFILE_CACHE_KEY = 'kissdrama_admin_profile_v1';
 

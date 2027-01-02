@@ -108,6 +108,34 @@ export function isEromeItem(item: {
   return cap.includes('erome') || cap.includes('visit the page to see this album');
 }
 
+export function isTikTokItem(item: {
+  source_domain?: string | null;
+  author_name?: string | null;
+  author_photo_url?: string | null;
+  video_url?: string | null;
+  thumbnail_url?: string | null;
+  caption_en?: string | null;
+  caption_km?: string | null;
+  photo_urls?: string[];
+}): boolean {
+  if (isEromeItem(item)) return false;
+  const domain = (item.source_domain || '').toLowerCase();
+  if (domain.includes('tiktok')) return true;
+  const vUrl = (item.video_url || '').toLowerCase();
+  if (
+    vUrl.includes('tiktok') ||
+    vUrl.includes('tikwm') ||
+    vUrl.includes('/tt-')
+  ) {
+    return true;
+  }
+  const tUrl = (item.thumbnail_url || '').toLowerCase();
+  if (tUrl.includes('/tt-') || tUrl.includes('tiktok')) return true;
+  const aUrl = (item.author_photo_url || '').toLowerCase();
+  if (aUrl.includes('/tt-') || aUrl.includes('tiktok')) return true;
+  return false;
+}
+
 type SessionFeedCandidate = {
   id: number;
   drama_id?: number;
@@ -118,6 +146,7 @@ type SessionFeedCandidate = {
   is_watched?: boolean;
   source_domain?: string | null;
   author_name?: string | null;
+  author_photo_url?: string | null;
   video_url?: string | null;
   thumbnail_url?: string | null;
   caption_en?: string | null;
@@ -191,11 +220,18 @@ function interleaveVariety<T extends SessionFeedCandidate>(items: T[]): T[] {
   return result;
 }
 
+function isPhotoCarouselCandidate(item: SessionFeedCandidate): boolean {
+  return (
+    item.stream_type === 'photo' ||
+    Boolean(item.photo_urls && item.photo_urls.length > 0)
+  );
+}
+
 /**
- * Randomly shuffle feed per Mini App launch or Refresh (prioritizing unwatched
- * items first, placing any unwatched EroMe post at 2nd/3rd position rather than 1st,
- * deduplicating repeated URLs/titles, alternating authors/media types, and guaranteeing
- * a different first video on Refresh).
+ * Randomly shuffle feed per Mini App launch or Refresh:
+ * - Slot #1 (index 0): ALWAYS a TikTok video first (unwatched preferred, never EroMe).
+ * - Slot #2 or #3 (index 1 or 2): An EroMe post (unwatched preferred).
+ * - Remaining slots: Unwatched items interleaved across authors/types, then seen items.
  */
 export function buildSessionFeed<T extends SessionFeedCandidate>(
   items: T[],
@@ -229,8 +265,12 @@ export function buildSessionFeed<T extends SessionFeedCandidate>(
       }),
     );
 
-  const nonEromeUnwatched: T[] = [];
-  const nonEromeSeen: T[] = [];
+  const tiktokUnwatchedVideos: T[] = [];
+  const tiktokUnwatchedPhotos: T[] = [];
+  const tiktokSeenVideos: T[] = [];
+  const tiktokSeenPhotos: T[] = [];
+  const otherUnwatched: T[] = [];
+  const otherSeen: T[] = [];
   const eromeUnwatched: T[] = [];
   const eromeSeen: T[] = [];
 
@@ -238,81 +278,134 @@ export function buildSessionFeed<T extends SessionFeedCandidate>(
     const isSeen = Boolean(item.is_watched || watched.has(item.id));
     if (isEromeItem(item)) {
       (isSeen ? eromeSeen : eromeUnwatched).push(item);
+    } else if (isTikTokItem(item)) {
+      const isPhoto = isPhotoCarouselCandidate(item);
+      if (isSeen) {
+        (isPhoto ? tiktokSeenPhotos : tiktokSeenVideos).push(item);
+      } else {
+        (isPhoto ? tiktokUnwatchedPhotos : tiktokUnwatchedVideos).push(item);
+      }
     } else {
-      (isSeen ? nonEromeSeen : nonEromeUnwatched).push(item);
+      (isSeen ? otherSeen : otherUnwatched).push(item);
     }
   }
 
-  const orderedNonEromeUnwatched = sortUnwatched(nonEromeUnwatched);
-  const orderedNonEromeSeen = sortSeenLeastRecent(nonEromeSeen);
+  const orderedTiktokUnwatchedVideos = sortUnwatched(tiktokUnwatchedVideos);
+  const orderedTiktokUnwatchedPhotos = sortUnwatched(tiktokUnwatchedPhotos);
+  const orderedTiktokSeenVideos = sortSeenLeastRecent(tiktokSeenVideos);
+  const orderedTiktokSeenPhotos = sortSeenLeastRecent(tiktokSeenPhotos);
+  const orderedOtherUnwatched = sortUnwatched(otherUnwatched);
+  const orderedOtherSeen = sortSeenLeastRecent(otherSeen);
   const orderedEromeUnwatched = sortUnwatched(eromeUnwatched);
   const orderedEromeSeen = sortSeenLeastRecent(eromeSeen);
 
-  // Strict unwatched-first order across non-EroMe and EroMe
-  const unwatchedCombined = [...orderedNonEromeUnwatched];
-  const seenCombined = sortSeenLeastRecent([
-    ...orderedNonEromeSeen,
-    ...orderedEromeSeen,
+  // Ordered candidate pools for Slot #1 (TikTok Video > Other > TikTok Photo > seen TikTok > EroMe)
+  const nonEromeUnwatched = interleaveVariety([
+    ...orderedTiktokUnwatchedVideos,
+    ...orderedOtherUnwatched,
+    ...orderedTiktokUnwatchedPhotos,
   ]);
+  const nonEromeSeen = sortSeenLeastRecent([
+    ...orderedTiktokSeenVideos,
+    ...orderedOtherSeen,
+    ...orderedTiktokSeenPhotos,
+  ]);
+  const eromePool = [...orderedEromeUnwatched, ...orderedEromeSeen];
 
   if (uniqueItems.length < 2) {
     return { feed: uniqueItems, initialIndex: 0 };
   }
 
-  if (excludeFirstId !== undefined) {
-    if (unwatchedCombined.length > 1 && unwatchedCombined[0]?.id === excludeFirstId) {
-      const altIdx = unwatchedCombined.findIndex((i) => i.id !== excludeFirstId);
+  const firstPool = [
+    ...orderedTiktokUnwatchedVideos,
+    ...orderedTiktokUnwatchedPhotos,
+    ...orderedOtherUnwatched,
+    ...orderedTiktokSeenVideos,
+    ...orderedTiktokSeenPhotos,
+    ...orderedOtherSeen,
+  ];
+
+  // Fallback when every single post is EroMe
+  if (firstPool.length === 0) {
+    if (excludeFirstId !== undefined && eromePool[0]?.id === excludeFirstId) {
+      const altIdx = eromePool.findIndex((i) => i.id !== excludeFirstId);
       if (altIdx > 0) {
-        const [picked] = unwatchedCombined.splice(altIdx, 1);
-        unwatchedCombined.unshift(picked);
-      }
-    } else if (
-      unwatchedCombined.length === 0 &&
-      seenCombined.length > 1 &&
-      seenCombined[0]?.id === excludeFirstId
-    ) {
-      const altIdx = seenCombined.findIndex((i) => i.id !== excludeFirstId);
-      if (altIdx > 0) {
-        const [picked] = seenCombined.splice(altIdx, 1);
-        seenCombined.unshift(picked);
+        const [picked] = eromePool.splice(altIdx, 1);
+        eromePool.unshift(picked);
       }
     }
+    return { feed: eromePool, initialIndex: 0 };
   }
 
-  // Only place an UNWATCHED EroMe post at 2nd/3rd position (never inject seen EroMe ahead of unwatched videos)
-  let finalList: T[];
-  if (orderedEromeUnwatched.length > 0 && unwatchedCombined.length > 0) {
-    const primary = unwatchedCombined[0];
-    const restNonErome = unwatchedCombined.slice(1);
-    const featuredErome = orderedEromeUnwatched[0];
-    const restEromeUnwatched = orderedEromeUnwatched.slice(1);
-    const preferThirdSlot =
-      restNonErome.length >= 1 &&
-      getSessionWeight(sessionWeights, featuredErome.id) >= 0.5;
-    const insertIdx = preferThirdSlot ? 1 : 0;
+  // Pick a TikTok video first whenever one exists (excluding previous active on Refresh)
+  let primaryIdx = firstPool.findIndex(
+    (item) =>
+      isTikTokItem(item) &&
+      !isPhotoCarouselCandidate(item) &&
+      item.id !== excludeFirstId,
+  );
+  if (primaryIdx < 0) {
+    primaryIdx = firstPool.findIndex((item) => item.id !== excludeFirstId);
+  }
+  if (primaryIdx < 0) primaryIdx = 0;
 
-    finalList = [
-      primary,
-      ...restNonErome.slice(0, insertIdx),
-      featuredErome,
-      ...interleaveVariety([...restNonErome.slice(insertIdx), ...restEromeUnwatched]),
-      ...seenCombined,
-    ];
-  } else {
-    finalList = [
-      ...unwatchedCombined,
-      ...orderedEromeUnwatched,
-      ...seenCombined,
-    ];
+  const primary = firstPool[primaryIdx];
+  const usedIds = new Set<number>([primary.id]);
+
+  // Build remaining non-EroMe pools strictly preserving unwatched-first order
+  const remainingUnwatchedNonErome = nonEromeUnwatched.filter(
+    (item) => !usedIds.has(item.id),
+  );
+  const remainingSeenNonErome = nonEromeSeen.filter(
+    (item) => !usedIds.has(item.id),
+  );
+
+  if (eromePool.length === 0) {
+    return {
+      feed: [primary, ...remainingUnwatchedNonErome, ...remainingSeenNonErome],
+      initialIndex: 0,
+    };
   }
 
-  if (excludeFirstId !== undefined && finalList.length > 1 && finalList[0]?.id === excludeFirstId) {
-    const altIdx = finalList.findIndex((i) => i.id !== excludeFirstId);
-    if (altIdx > 0) {
-      const [picked] = finalList.splice(altIdx, 1);
-      finalList.unshift(picked);
-    }
-  }
+  // Always place an EroMe video/post at the 2nd (index 1) or 3rd (index 2) slot!
+  const featuredErome = eromePool[0];
+  const restEromeUnwatched = orderedEromeUnwatched.filter(
+    (item) => item.id !== featuredErome.id,
+  );
+  const restEromeSeen = orderedEromeSeen.filter(
+    (item) => item.id !== featuredErome.id,
+  );
+
+  const slotsBeforeEromePool =
+    remainingUnwatchedNonErome.length > 0
+      ? remainingUnwatchedNonErome
+      : remainingSeenNonErome;
+  const preferThirdSlot =
+    slotsBeforeEromePool.length >= 1 &&
+    getSessionWeight(sessionWeights, featuredErome.id) >= 0.5;
+
+  const secondSlotPool = preferThirdSlot
+    ? remainingUnwatchedNonErome.length > 0
+      ? remainingUnwatchedNonErome.shift()!
+      : remainingSeenNonErome.shift()!
+    : null;
+
+  const tailUnwatched = interleaveVariety([
+    ...remainingUnwatchedNonErome,
+    ...restEromeUnwatched,
+  ]);
+  const tailSeen = sortSeenLeastRecent([
+    ...remainingSeenNonErome,
+    ...restEromeSeen,
+  ]);
+
+  const finalList = [
+    primary,
+    ...(secondSlotPool ? [secondSlotPool] : []),
+    featuredErome,
+    ...tailUnwatched,
+    ...tailSeen,
+  ];
 
   return {
     feed: finalList,
