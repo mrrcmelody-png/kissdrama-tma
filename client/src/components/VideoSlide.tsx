@@ -25,6 +25,7 @@ interface VideoSlideProps {
   isNext?: boolean;
   isPrev?: boolean;
   shouldLoad: boolean;
+  miniStage?: boolean;
   isAdmin?: boolean;
   playbackRate: number;
   autoPlayNext: boolean;
@@ -48,6 +49,7 @@ export const VideoSlide = memo(function VideoSlide({
   isNext = false,
   isPrev = false,
   shouldLoad,
+  miniStage = false,
   playbackRate,
   autoPlayNext,
   initialTimeSec = 0,
@@ -585,6 +587,13 @@ export const VideoSlide = memo(function VideoSlide({
       className="relative h-full w-full overflow-hidden bg-black select-none"
       style={{ touchAction: 'pan-y' }}
     >
+      <div
+        className={`relative w-full transition-all duration-200 ease-out ${
+          miniStage
+            ? 'h-[32dvh] pt-[calc(0.35rem+var(--app-safe-top,env(safe-area-inset-top,0px)))] pb-2'
+            : 'h-full'
+        }`}
+      >
       {isPhotoPost ? (
         <>
           {isActive && bgAudioUrl && (
@@ -599,7 +608,7 @@ export const VideoSlide = memo(function VideoSlide({
           )}
 
           {/* Subtle ambient backdrop behind slide (active only to avoid offscreen GPU blur cost) */}
-          {isActive && carouselBackdropSrc && (
+          {isActive && !miniStage && carouselBackdropSrc && (
             <img
               src={carouselBackdropSrc}
               alt=""
@@ -609,7 +618,7 @@ export const VideoSlide = memo(function VideoSlide({
           )}
 
           {/* Top-right 5 / 7 Counter Badge */}
-          {photos.length > 1 && (
+          {!miniStage && photos.length > 1 && (
             <div className="pointer-events-none absolute top-16 right-3.5 z-30 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-bold tracking-tight text-white">
               {photoIndex + 1} / {photos.length}
             </div>
@@ -757,10 +766,14 @@ export const VideoSlide = memo(function VideoSlide({
         className="absolute inset-0 z-20 cursor-pointer"
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-black/70 via-black/25 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-56 bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
+      {!miniStage && (
+        <>
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-black/70 via-black/25 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-56 bg-gradient-to-t from-black/95 via-black/45 to-transparent" />
+        </>
+      )}
 
-      {(paused || centerFlash) && !videoError && (
+      {!miniStage && (paused || centerFlash) && !videoError && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/55 text-white/95">
             {centerFlash === 'play' ? (
@@ -806,10 +819,14 @@ export const VideoSlide = memo(function VideoSlide({
         </div>
       ))}
 
+      </div>
+
       {/* TikTok-style Right Vertical Action Rail */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute right-2.5 bottom-4 z-30 flex flex-col items-center gap-4"
+        className={`absolute right-2.5 bottom-4 z-30 flex flex-col items-center gap-4 transition-opacity duration-150 ${
+          miniStage ? 'pointer-events-none opacity-0' : ''
+        }`}
       >
         {/* Creator / Drama Avatar -> opens Creator Admin Profile */}
         <div className="relative mb-1.5">
@@ -959,7 +976,9 @@ export const VideoSlide = memo(function VideoSlide({
       {/* Bottom-left TikTok Caption, Carousel Dots & Thin Scrubber */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute inset-x-0 bottom-0 z-30 px-3.5 pb-1.5"
+        className={`absolute inset-x-0 bottom-0 z-30 px-3.5 pb-1.5 transition-opacity duration-150 ${
+          miniStage ? 'pointer-events-none opacity-0' : ''
+        }`}
       >
         {isPhotoPost && photos.length > 1 && (
           <div className="mb-2 flex justify-center">

@@ -159,7 +159,7 @@ export function CommentsDrawer({
         Math.round(window.innerHeight - vv.height - vv.offsetTop),
       );
       setKeyboardOffsetPx(kbOffset);
-      setViewportMaxHeightPx(Math.round(vv.height * (kbOffset > 40 ? 0.94 : 0.72)));
+      setViewportMaxHeightPx(Math.round(vv.height * (kbOffset > 40 ? 0.94 : 0.68)));
     };
     syncViewport();
     vv.addEventListener('resize', syncViewport);
@@ -520,7 +520,7 @@ export function CommentsDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/20"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-transparent"
       style={
         keyboardOffsetPx > 0 ? { paddingBottom: `${keyboardOffsetPx}px` } : undefined
       }

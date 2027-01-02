@@ -421,7 +421,11 @@ export function VerticalPlayer({
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
       {/* TikTok-style Top Tab Bar: Discover | Following | For You + Search */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3 pb-2 safe-top">
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-4 pt-3 pb-2 safe-top transition-opacity duration-150 ${
+          commentsEpisodeId !== null ? 'opacity-0' : ''
+        }`}
+      >
         <div className="w-8" />
 
         <div className="pointer-events-auto flex items-center gap-5 text-[15px] font-bold">
@@ -535,6 +539,7 @@ export function VerticalPlayer({
                     isNext={isNext}
                     isPrev={isPrev}
                     shouldLoad={shouldRenderSlide}
+                    miniStage={isActive && commentsEpisodeId !== null}
                     isAdmin={isAdmin}
                     playbackRate={PLAYBACK_SPEEDS[speedIdx]}
                     autoPlayNext={autoPlayNext}
