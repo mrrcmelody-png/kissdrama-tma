@@ -31,14 +31,24 @@ export function ShareSheet({
   const strings = t(lang);
   const [copied, setCopied] = useState(false);
   const [copiedFb, setCopiedFb] = useState(false);
+  const [fbSlug, setFbSlug] = useState('');
 
   if (!open || dramaId === null) return null;
 
   const shareUrl = buildMiniAppShareUrl(miniAppLinkBase, dramaId, episodeNumber);
+  const cleanSlug = fbSlug
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
   const fbShareUrl =
     dramaId > 0
-      ? `${window.location.origin}/s/${dramaId}/${episodeNumber}`
-      : `${window.location.origin}/s`;
+      ? cleanSlug
+        ? `${window.location.origin}/s/${dramaId}/${episodeNumber}/${cleanSlug}`
+        : `${window.location.origin}/s/${dramaId}/${episodeNumber}`
+      : cleanSlug
+        ? `${window.location.origin}/s?ref=${encodeURIComponent(cleanSlug)}`
+        : `${window.location.origin}/s`;
   const catchyHeading =
     lang === 'km'
       ? 'ផ្ញើជូនមិត្តភក្តិចូលមើលជាមួយគ្នា ❤️🔥'
@@ -163,7 +173,7 @@ export function ShareSheet({
         </div>
 
         {/* Copyable Facebook Preview Link Pill (shows Image + Title on Facebook) */}
-        <div className="mb-5 flex items-center gap-2 rounded-2xl border border-[#1877F2]/35 bg-[#1877F2]/10 px-3 py-2">
+        <div className="mb-2 flex items-center gap-2 rounded-2xl border border-[#1877F2]/35 bg-[#1877F2]/10 px-3 py-2">
           <span className="shrink-0 rounded-md bg-[#1877F2] px-1.5 py-0.5 text-[10px] font-black text-white">
             FB
           </span>
@@ -191,6 +201,19 @@ export function ShareSheet({
               </>
             )}
           </button>
+        </div>
+
+        {/* Optional Custom URL Suffix / Tag */}
+        <div className="mb-5 flex items-center gap-2 px-1">
+          <span className="shrink-0 text-[10.5px] font-semibold text-white/55">
+            កន្ទុយ Link (ស្រេចចិត្ត):
+          </span>
+          <input
+            value={fbSlug}
+            onChange={(e) => setFbSlug(e.target.value)}
+            placeholder="ឧ. video1 ឬ clip-hot"
+            className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/70 px-2.5 py-1 text-[11px] text-white outline-none focus:border-[#1877F2]"
+          />
         </div>
 
         {/* Apps Row */}

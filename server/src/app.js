@@ -93,7 +93,7 @@ export function createApp(db, config) {
   app.use('/api/admin', adminLimiter, createAdminRouter(db, config, store));
 
   // Social Share Preview pages for Facebook / Telegram / WhatsApp / Messenger crawlers
-  app.get(['/s', '/s/:dramaId', '/s/:dramaId/:ep'], (req, res) => {
+  app.get(['/s', '/s/:dramaId', '/s/:dramaId/:ep', '/s/:dramaId/:ep/:slug'], (req, res) => {
     const dramaId = req.params.dramaId ?? req.query.drama ?? null;
     const epNum = req.params.ep ?? req.query.ep ?? null;
     const meta = resolveShareMeta(req, db, config, {

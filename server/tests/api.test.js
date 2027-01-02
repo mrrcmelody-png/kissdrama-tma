@@ -1063,6 +1063,11 @@ test('Facebook social share preview routes return Open Graph title, description,
     assert.ok(html.includes('property="og:image" content="https://cdn.example.com/fb-cover.jpg"'));
     assert.ok(html.includes('name="twitter:card" content="summary_large_image"'));
     assert.ok(!html.includes('.svg"'));
+
+    const slugRes = await fetch(`${baseUrl}/s/1/1/clip-1`);
+    assert.equal(slugRes.status, 200);
+    const slugHtml = await slugRes.text();
+    assert.ok(slugHtml.includes('property="og:title" content="ឈុតក្តៅសាច់ពិសេស"'));
   } finally {
     app.locals.store?.stop();
     await new Promise((r) => server.close(r));
