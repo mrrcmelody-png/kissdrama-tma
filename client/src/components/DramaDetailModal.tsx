@@ -1,4 +1,4 @@
-import { Bookmark, Pencil, Play, Share2, Upload, X } from 'lucide-react';
+import { Bookmark, Pencil, Share2, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   adminUpdateDrama,
@@ -7,13 +7,14 @@ import {
   uploadFileDirectToR2,
 } from '../lib/api';
 import { t } from '../lib/i18n';
-import { triggerHaptic } from '../lib/telegram';
+import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
 import type { Drama, Episode, Lang } from '../types';
 
 interface DramaDetailModalProps {
   dramaId: number | null;
   lang: Lang;
   isAdmin?: boolean;
+  telegramUrl?: string | null;
   onClose: () => void;
   onPlayEpisode: (dramaId: number, episodeNumber: number, resumeSec?: number) => void;
   onToggleFavorite: (dramaId: number) => void;
@@ -25,6 +26,7 @@ export function DramaDetailModal({
   dramaId,
   lang,
   isAdmin = false,
+  telegramUrl,
   onClose,
   onPlayEpisode,
   onToggleFavorite,
@@ -346,22 +348,27 @@ export function DramaDetailModal({
             </div>
 
             <div className="space-y-4 px-4">
-              {/* Primary White Watch Now Pill (ReelShort signature) */}
+              {/* Primary Telegram CTA Pill */}
               <button
                 type="button"
-                onClick={() =>
-                  onPlayEpisode(
-                    drama.id,
-                    activeEpNumber,
-                    resumeEp ? lastWatched?.progress_sec : 0,
-                  )
-                }
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-black text-black shadow-lg active:scale-[0.98]"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  openTelegramChatUrl(
+                    telegramUrl && telegramUrl.trim()
+                      ? telegramUrl.trim()
+                      : 'https://t.me/EE_LinFaa',
+                  );
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#2AABEE] to-[#229ED9] py-3 text-sm font-black text-white shadow-lg shadow-[#229ED9]/30 active:scale-[0.98]"
               >
-                <Play className="h-4 w-4 fill-black" />
-                {resumeEp
-                  ? `${strings.resumeEp} ${resumeEp.episode_number}`
-                  : strings.watchNow}
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5 fill-white"
+                  aria-hidden="true"
+                >
+                  <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z" />
+                </svg>
+                <span>Join Telegram</span>
               </button>
 
               {/* Two Half-Width Dark Action Pills (Add to My List + Share) */}

@@ -841,6 +841,7 @@ export function App() {
             dramaId={detailDramaId}
             lang={lang}
             isAdmin={isAdmin}
+            telegramUrl={adminProfile?.chat_url}
             onClose={() => setDetailDramaId(null)}
             onPlayEpisode={jumpToDramaEpisode}
             onToggleFavorite={handleToggleFavorite}
