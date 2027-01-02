@@ -537,6 +537,7 @@ export function App() {
     triggerHaptic('light');
     setDetailDramaId(null);
     setSearchOpen(false);
+    setCreatorProfileOpen(false);
     setTab('shorts');
     setResumeTimeSec(resumeSec);
 
@@ -566,6 +567,7 @@ export function App() {
 
   function switchTab(nextTab: TabKey) {
     triggerHaptic('light');
+    setCreatorProfileOpen(false);
     setTab(nextTab);
   }
 
@@ -746,24 +748,54 @@ export function App() {
               onOpenDrama={(id) => setDetailDramaId(id)}
             />
           )}
+
+          {/* TikTok Creator / Admin Profile View (kept inside main so bottom bar stays visible) */}
+          {creatorProfileOpen && (
+            <AdminProfileModal
+              open={creatorProfileOpen}
+              lang={lang}
+              isAdmin={isAdmin}
+              user={user}
+              adminProfile={adminProfile}
+              feed={feed}
+              currentEpisodeId={feed[activeIndex]?.id ?? null}
+              onClose={() => setCreatorProfileOpen(false)}
+              onFollowAlerts={handleEnableFollowAlerts}
+              onShare={() => {
+                const first = feed[activeIndex] || feed[0];
+                setShareTarget({
+                  title: adminProfile?.name || strings.appName,
+                  dramaId: first?.drama_id ?? 0,
+                  episodeNumber: first?.episode_number ?? 1,
+                });
+              }}
+              onPlayEpisode={jumpToDramaEpisode}
+            />
+          )}
         </Suspense>
       </main>
 
       {/* TikTok-style 5-tab Bottom Navigation Bar */}
       <nav
         className={`z-40 grid grid-cols-5 items-center border-t px-1 backdrop-blur-lg safe-bottom transition-colors ${
-          tab === 'profile' || tab === 'discover'
+          tab === 'profile' || tab === 'discover' || creatorProfileOpen
             ? 'border-neutral-200 bg-white text-black'
             : 'border-white/10 bg-black/95 text-white'
         }`}
       >
         <NavButton
-          active={tab === 'shorts'}
-          lightTheme={tab === 'profile' || tab === 'discover'}
+          active={!creatorProfileOpen && tab === 'shorts'}
+          lightTheme={tab === 'profile' || tab === 'discover' || creatorProfileOpen}
           label={strings.tabHome}
-          icon={<Home className={`h-5 w-5 ${tab === 'shorts' ? 'fill-current' : ''}`} />}
+          icon={
+            <Home
+              className={`h-5 w-5 ${!creatorProfileOpen && tab === 'shorts' ? 'fill-current' : ''}`}
+            />
+          }
           onClick={() => {
-            if (tab === 'shorts') {
+            if (creatorProfileOpen) {
+              switchTab('shorts');
+            } else if (tab === 'shorts') {
               triggerHaptic('medium');
               handleRefreshFeed();
             } else {
@@ -772,8 +804,8 @@ export function App() {
           }}
         />
         <NavButton
-          active={tab === 'discover'}
-          lightTheme={tab === 'profile' || tab === 'discover'}
+          active={!creatorProfileOpen && tab === 'discover'}
+          lightTheme={tab === 'profile' || tab === 'discover' || creatorProfileOpen}
           label={strings.tabDiscover}
           icon={<Compass className="h-5 w-5" />}
           onClick={() => switchTab('discover')}
@@ -789,12 +821,13 @@ export function App() {
                 setAdminInitialView('post');
                 setAdminOpen(true);
               } else {
+                setCreatorProfileOpen(false);
                 setSearchOpen(true);
               }
             }}
             aria-label={isAdmin ? strings.adminStudio : strings.searchPlaceholder}
             className={`relative flex h-7 w-11 items-center justify-center rounded-lg shadow-[_-3px_0_0_#25F4EE,3px_0_0_#FE2C55] transition-transform active:scale-90 ${
-              tab === 'profile' || tab === 'discover'
+              tab === 'profile' || tab === 'discover' || creatorProfileOpen
                 ? 'bg-black text-white'
                 : 'bg-white text-black'
             }`}
@@ -804,17 +837,25 @@ export function App() {
         </div>
 
         <NavButton
-          active={tab === 'mylist'}
-          lightTheme={tab === 'profile' || tab === 'discover'}
+          active={!creatorProfileOpen && tab === 'mylist'}
+          lightTheme={tab === 'profile' || tab === 'discover' || creatorProfileOpen}
           label={strings.tabMyList}
-          icon={<Bookmark className={`h-5 w-5 ${tab === 'mylist' ? 'fill-current' : ''}`} />}
+          icon={
+            <Bookmark
+              className={`h-5 w-5 ${!creatorProfileOpen && tab === 'mylist' ? 'fill-current' : ''}`}
+            />
+          }
           onClick={() => switchTab('mylist')}
         />
         <NavButton
-          active={tab === 'profile'}
-          lightTheme={tab === 'profile' || tab === 'discover'}
+          active={!creatorProfileOpen && tab === 'profile'}
+          lightTheme={tab === 'profile' || tab === 'discover' || creatorProfileOpen}
           label={strings.tabProfile}
-          icon={<UserIcon className={`h-5 w-5 ${tab === 'profile' ? 'fill-current' : ''}`} />}
+          icon={
+            <UserIcon
+              className={`h-5 w-5 ${!creatorProfileOpen && tab === 'profile' ? 'fill-current' : ''}`}
+            />
+          }
           onClick={() => switchTab('profile')}
         />
       </nav>
@@ -864,30 +905,6 @@ export function App() {
             episodeNumber={shareTarget?.episodeNumber || 1}
             miniAppLinkBase={miniAppLinkBase}
             onClose={() => setShareTarget(null)}
-          />
-        )}
-
-        {/* TikTok Creator / Admin Profile Modal (opened by swiping past last photo or tapping avatar) */}
-        {creatorProfileOpen && (
-          <AdminProfileModal
-            open={creatorProfileOpen}
-            lang={lang}
-            isAdmin={isAdmin}
-            user={user}
-            adminProfile={adminProfile}
-            feed={feed}
-            currentEpisodeId={feed[activeIndex]?.id ?? null}
-            onClose={() => setCreatorProfileOpen(false)}
-            onFollowAlerts={handleEnableFollowAlerts}
-            onShare={() => {
-              const first = feed[activeIndex] || feed[0];
-              setShareTarget({
-                title: adminProfile?.name || strings.appName,
-                dramaId: first?.drama_id ?? 0,
-                episodeNumber: first?.episode_number ?? 1,
-              });
-            }}
-            onPlayEpisode={jumpToDramaEpisode}
           />
         )}
 

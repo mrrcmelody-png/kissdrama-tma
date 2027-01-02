@@ -112,9 +112,10 @@ export function AdminProfileModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 overflow-y-auto bg-white text-black no-scrollbar"
+      className="absolute inset-0 z-30 flex flex-col bg-white text-black"
     >
-      <div className="mx-auto min-h-full max-w-md bg-white pb-28">
+      <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar">
+      <div className="mx-auto min-h-full max-w-md bg-white pb-24">
         {/* Atmospheric Cover Banner fading smoothly into white */}
         <div className="relative h-44 w-full overflow-hidden bg-neutral-200">
           <img
@@ -401,6 +402,7 @@ export function AdminProfileModal({
           })}
         </div>
       </div>
+      </div>
 
       {/* Floating Telegram Incoming-Chat Ad Banner */}
       <FloatingTelegramAd
@@ -410,6 +412,7 @@ export function AdminProfileModal({
         chatCta={adminProfile?.chat_cta}
         viewerUser={user}
         lang={lang}
+        wrapperClassName="absolute inset-x-0 bottom-3 z-30"
       />
     </div>
   );
