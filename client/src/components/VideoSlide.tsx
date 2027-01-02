@@ -111,6 +111,7 @@ export const VideoSlide = memo(function VideoSlide({
   const hlsRef = useRef<Hls | null>(null);
   const tapTimerRef = useRef<number | null>(null);
   const bufferingTimerRef = useRef<number | null>(null);
+  const mainUnlockCleanupRef = useRef<(() => void) | null>(null);
   const lastTapRef = useRef<number>(0);
   const lastUnlockAtRef = useRef<number>(0);
   const lastSavedSecRef = useRef<number>(0);
@@ -296,8 +297,45 @@ export const VideoSlide = memo(function VideoSlide({
     if (!shouldMountVideo || !video) return;
 
     let cancelled = false;
-    let removeUnlockListener: (() => void) | null = null;
+    mainUnlockCleanupRef.current?.();
+    mainUnlockCleanupRef.current = null;
     video.playbackRate = playbackRate;
+
+    const armMainUnlock = () => {
+      if (cancelled || mainUnlockCleanupRef.current) return;
+      const tryUnlock = () => {
+        const v = videoRef.current;
+        if (cancelled || !v || !isActiveRef.current) return;
+        unlockGlobalAudioContext();
+        lastUnlockAtRef.current = Date.now();
+        v.muted = false;
+        v.volume = 1;
+        const p = v.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            window.setTimeout(() => {
+              if (cancelled || !videoRef.current) return;
+              if (!videoRef.current.muted && !videoRef.current.paused) {
+                lastUnlockAtRef.current = Date.now();
+                setAutoplayMuted(false);
+                setPaused(false);
+                mainUnlockCleanupRef.current?.();
+                mainUnlockCleanupRef.current = null;
+              } else {
+                videoRef.current.muted = true;
+                setAutoplayMuted(true);
+              }
+            }, 60);
+          }).catch(() => {
+            if (!cancelled) {
+              v.muted = true;
+              setAutoplayMuted(true);
+            }
+          });
+        }
+      };
+      mainUnlockCleanupRef.current = bindAudioUnlockHandlers(tryUnlock);
+    };
 
     if (isActive) {
       video.muted = false;
@@ -308,8 +346,12 @@ export const VideoSlide = memo(function VideoSlide({
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise
           .then(() => {
-            if (!cancelled && videoRef.current) {
-              setAutoplayMuted(Boolean(videoRef.current.muted));
+            if (cancelled || !videoRef.current) return;
+            if (videoRef.current.muted) {
+              setAutoplayMuted(true);
+              armMainUnlock();
+            } else {
+              setAutoplayMuted(false);
             }
           })
           .catch(() => {
@@ -317,60 +359,20 @@ export const VideoSlide = memo(function VideoSlide({
             video.muted = true;
             setAutoplayMuted(true);
             video.play().catch(() => setPaused(true));
-
-            const tryUnlock = () => {
-              const v = videoRef.current;
-              if (cancelled || !v || !isActiveRef.current) return;
-              unlockGlobalAudioContext();
-              lastUnlockAtRef.current = Date.now();
-              v.muted = false;
-              v.volume = 1;
-              const p = v.play();
-              if (p && typeof p.then === 'function') {
-                p.then(() => {
-                  window.setTimeout(() => {
-                    if (cancelled || !videoRef.current) return;
-                    if (!videoRef.current.muted && !videoRef.current.paused) {
-                      lastUnlockAtRef.current = Date.now();
-                      setAutoplayMuted(false);
-                      setPaused(false);
-                      removeUnlockListener?.();
-                      removeUnlockListener = null;
-                    } else {
-                      videoRef.current.muted = true;
-                      setAutoplayMuted(true);
-                    }
-                  }, 60);
-                }).catch(() => {
-                  if (!cancelled) {
-                    v.muted = true;
-                    setAutoplayMuted(true);
-                  }
-                });
-              }
-            };
-            removeUnlockListener = bindAudioUnlockHandlers(tryUnlock);
+            armMainUnlock();
           });
       }
     } else {
       video.muted = true;
       setAutoplayMuted(false);
-      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
-      if (isIOS && !primedRef.current) {
-        // Pre-warm iOS WKWebView AVPlayer decoder offscreen without flushing frame 0 on Android
-        const primePromise = video.play();
-        if (primePromise && typeof primePromise.catch === 'function') {
-          primePromise.catch(() => {});
-        }
-      } else {
-        video.pause();
-      }
+      video.pause();
       setBuffering(false);
     }
 
     return () => {
       cancelled = true;
-      removeUnlockListener?.();
+      mainUnlockCleanupRef.current?.();
+      mainUnlockCleanupRef.current = null;
     };
   }, [isActive, shouldMountVideo]);
 
@@ -739,6 +741,12 @@ export const VideoSlide = memo(function VideoSlide({
                       active={slideActive}
                       paused={paused}
                       playbackRate={playbackRate}
+                      onMutedChange={(isMuted) => {
+                        if (slideActive) setAutoplayMuted(isMuted);
+                      }}
+                      onAudioUnlocked={() => {
+                        lastUnlockAtRef.current = Date.now();
+                      }}
                     />
                   ) : (
                     <img
@@ -808,16 +816,64 @@ export const VideoSlide = memo(function VideoSlide({
               if (isActiveRef.current && vid.paused && !paused) {
                 vid.muted = false;
                 vid.volume = 1;
-                vid.play().catch(() => {
-                  vid.muted = true;
-                  setAutoplayMuted(true);
-                  vid.play().catch(() => {});
-                });
+                vid.play()
+                  .then(() => {
+                    if (isActiveRef.current) {
+                      setAutoplayMuted(Boolean(vid.muted));
+                    }
+                  })
+                  .catch(() => {
+                    vid.muted = true;
+                    setAutoplayMuted(true);
+                    vid.play().catch(() => {});
+                    if (!mainUnlockCleanupRef.current) {
+                      const tryUnlock = () => {
+                        const v = videoRef.current;
+                        if (!v || !isActiveRef.current) return;
+                        unlockGlobalAudioContext();
+                        lastUnlockAtRef.current = Date.now();
+                        v.muted = false;
+                        v.volume = 1;
+                        v.play()
+                          .then(() => {
+                            window.setTimeout(() => {
+                              if (videoRef.current && !videoRef.current.muted && !videoRef.current.paused) {
+                                lastUnlockAtRef.current = Date.now();
+                                setAutoplayMuted(false);
+                                mainUnlockCleanupRef.current?.();
+                                mainUnlockCleanupRef.current = null;
+                              }
+                            }, 60);
+                          })
+                          .catch(() => {
+                            v.muted = true;
+                            setAutoplayMuted(true);
+                          });
+                      };
+                      mainUnlockCleanupRef.current = bindAudioUnlockHandlers(tryUnlock);
+                    }
+                  });
               }
             }}
             onVolumeChange={(e) => {
               if (!isActiveRef.current) return;
-              setAutoplayMuted(Boolean(e.currentTarget.muted));
+              const isMuted = Boolean(e.currentTarget.muted);
+              setAutoplayMuted(isMuted);
+              if (isMuted && !mainUnlockCleanupRef.current) {
+                const tryUnlock = () => {
+                  const v = videoRef.current;
+                  if (!v || !isActiveRef.current) return;
+                  unlockGlobalAudioContext();
+                  lastUnlockAtRef.current = Date.now();
+                  v.muted = false;
+                  v.volume = 1;
+                  v.play().catch(() => {});
+                };
+                mainUnlockCleanupRef.current = bindAudioUnlockHandlers(tryUnlock);
+              } else if (!isMuted) {
+                mainUnlockCleanupRef.current?.();
+                mainUnlockCleanupRef.current = null;
+              }
             }}
             onPlaying={(e) => {
               const vid = e.currentTarget;
@@ -1248,6 +1304,8 @@ function CarouselVideoItem({
   active,
   paused,
   playbackRate,
+  onMutedChange,
+  onAudioUnlocked,
 }: {
   url: string;
   posterUrl: string;
@@ -1255,9 +1313,12 @@ function CarouselVideoItem({
   active: boolean;
   paused: boolean;
   playbackRate: number;
+  onMutedChange?: (muted: boolean) => void;
+  onAudioUnlocked?: () => void;
 }) {
   const vidRef = useRef<HTMLVideoElement | null>(null);
   const hlsInstRef = useRef<Hls | null>(null);
+  const unlockRef = useRef<(() => void) | null>(null);
   const [hasSlideFrame, setHasSlideFrame] = useState(false);
 
   useEffect(() => {
@@ -1317,34 +1378,61 @@ function CarouselVideoItem({
     const vid = vidRef.current;
     if (!mounted || !vid) return;
     let cancelled = false;
-    let removeUnlock: (() => void) | null = null;
+    unlockRef.current?.();
+    unlockRef.current = null;
     vid.playbackRate = playbackRate;
+
+    const armCarouselUnlock = () => {
+      if (cancelled || unlockRef.current) return;
+      const tryUnlock = () => {
+        const v = vidRef.current;
+        if (cancelled || !v || !active || paused) return;
+        unlockGlobalAudioContext();
+        onAudioUnlocked?.();
+        v.muted = false;
+        v.volume = 1;
+        const up = v.play();
+        if (up && typeof up.then === 'function') {
+          up.then(() => {
+            window.setTimeout(() => {
+              if (cancelled || !vidRef.current) return;
+              if (!vidRef.current.muted && !vidRef.current.paused) {
+                onAudioUnlocked?.();
+                onMutedChange?.(false);
+                unlockRef.current?.();
+                unlockRef.current = null;
+              } else {
+                vidRef.current.muted = true;
+                onMutedChange?.(true);
+              }
+            }, 60);
+          }).catch(() => {
+            v.muted = true;
+            onMutedChange?.(true);
+          });
+        }
+      };
+      unlockRef.current = bindAudioUnlockHandlers(tryUnlock);
+    };
 
     if (active && !paused) {
       vid.muted = false;
       vid.volume = 1;
+      onMutedChange?.(false);
       const p = vid.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => {
+        p.then(() => {
+          if (cancelled || !vidRef.current) return;
+          if (vidRef.current.muted) {
+            onMutedChange?.(true);
+            armCarouselUnlock();
+          }
+        }).catch(() => {
           if (cancelled) return;
           vid.muted = true;
+          onMutedChange?.(true);
           vid.play().catch(() => {});
-          const tryUnlock = () => {
-            const v = vidRef.current;
-            if (cancelled || !v || !active || paused) return;
-            v.muted = false;
-            v.volume = 1;
-            const up = v.play();
-            if (up && typeof up.then === 'function') {
-              up.then(() => {
-                removeUnlock?.();
-                removeUnlock = null;
-              }).catch(() => {
-                v.muted = true;
-              });
-            }
-          };
-          removeUnlock = bindAudioUnlockHandlers(tryUnlock);
+          armCarouselUnlock();
         });
       }
     } else {
@@ -1354,7 +1442,8 @@ function CarouselVideoItem({
 
     return () => {
       cancelled = true;
-      removeUnlock?.();
+      unlockRef.current?.();
+      unlockRef.current = null;
     };
   }, [mounted, active, paused, playbackRate]);
 
@@ -1385,11 +1474,27 @@ function CarouselVideoItem({
         ref={vidRef}
         playsInline
         loop
-        muted={!active}
         preload="auto"
         poster={posterUrl || undefined}
         onLoadedData={() => setHasSlideFrame(true)}
         onPlaying={() => setHasSlideFrame(true)}
+        onCanPlay={(e) => {
+          const v = e.currentTarget;
+          if (active && !paused && v.paused) {
+            v.muted = false;
+            v.volume = 1;
+            v.play().catch(() => {
+              v.muted = true;
+              onMutedChange?.(true);
+              v.play().catch(() => {});
+            });
+          }
+        }}
+        onVolumeChange={(e) => {
+          if (active) {
+            onMutedChange?.(Boolean(e.currentTarget.muted));
+          }
+        }}
         style={{ transform: 'translateZ(0)' }}
         className="relative z-10 max-h-full w-full object-contain"
       />
