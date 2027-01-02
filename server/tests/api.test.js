@@ -26,6 +26,11 @@ import {
   extractTikTokUrl,
   resolveAndImportTikTokMedia,
 } from '../src/storage/tiktok.js';
+import {
+  assertPublicUrl,
+  parseHtmlMedia,
+  resolveAndImportWebMedia,
+} from '../src/storage/webMedia.js';
 
 const TEST_BOT_TOKEN = '123456789:TEST_BOT_TOKEN_FOR_UNIT_TESTS';
 const TEST_AUTH_SECRET = 'test-session-secret-key-32-chars!!';
@@ -820,4 +825,73 @@ test('extractTikTokUrl validates TikTok domains and resolves mocked video/photo 
   assert.equal(photoRes.kind, 'photo');
   assert.equal(photoRes.photoUrls.length, 2);
   assert.equal(photoRes.audioUrl, 'https://cdn.example.com/song.mp3');
+});
+
+test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gallery photos', async () => {
+  await assert.rejects(() => assertPublicUrl('http://127.0.0.1/admin'), /Private/);
+  await assert.rejects(
+    () => assertPublicUrl('http://169.254.169.254/latest/meta-data'),
+    /Private/,
+  );
+
+  const mockLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+
+  const videoHtml = `
+    <html>
+      <head>
+        <meta property="og:title" content="Sample Story Title" />
+        <meta property="og:description" content="Watch full clip now" />
+        <meta property="og:video" content="https://cdn.example.com/story.mp4" />
+        <meta property="og:image" content="https://cdn.example.com/thumb.jpg" />
+      </head>
+    </html>
+  `;
+  const parsedVideo = parseHtmlMedia(videoHtml, 'https://blog.example.com/post/1');
+  assert.equal(parsedVideo.title, 'Sample Story Title');
+  assert.equal(parsedVideo.videoCandidates[0], 'https://cdn.example.com/story.mp4');
+
+  const webVideoRes = await resolveAndImportWebMedia(
+    'https://blog.example.com/post/1',
+    null,
+    {
+      lookupImpl: mockLookup,
+      fetchImpl: async () =>
+        new Response(videoHtml, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    },
+  );
+  assert.equal(webVideoRes.kind, 'video');
+  assert.equal(webVideoRes.videoUrl, 'https://cdn.example.com/story.mp4');
+  assert.equal(webVideoRes.thumbnailUrl, 'https://cdn.example.com/thumb.jpg');
+  assert.equal(webVideoRes.authorName, 'blog.example.com');
+
+  const galleryHtml = `
+    <html>
+      <head><title>Photo Album</title></head>
+      <body>
+        <img src="/assets/favicon.svg" />
+        <img src="https://cdn.example.com/p1.jpg" width="600" height="800" />
+        <img data-src="https://cdn.example.com/p2.webp" width="600" height="800" />
+      </body>
+    </html>
+  `;
+  const webPhotoRes = await resolveAndImportWebMedia(
+    'https://gallery.example.com/album',
+    null,
+    {
+      lookupImpl: mockLookup,
+      fetchImpl: async () =>
+        new Response(galleryHtml, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    },
+  );
+  assert.equal(webPhotoRes.kind, 'photo');
+  assert.deepEqual(webPhotoRes.photoUrls, [
+    'https://cdn.example.com/p1.jpg',
+    'https://cdn.example.com/p2.webp',
+  ]);
 });

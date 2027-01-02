@@ -357,11 +357,12 @@ export function adminClearCatalog(adminKey?: string) {
   });
 }
 
-export function adminImportTikTok(url: string, adminKey?: string) {
+export function adminImportWebUrl(url: string, adminKey?: string) {
   return apiFetch<{
     ok: boolean;
     kind: 'video' | 'photo';
     title: string;
+    description?: string;
     authorName?: string;
     videoUrl: string;
     thumbnailUrl: string;
@@ -369,11 +370,15 @@ export function adminImportTikTok(url: string, adminKey?: string) {
     photoUrls: string[];
     durationSec: number;
     mirroredToR2: boolean;
-  }>('/api/admin/import-tiktok', {
+  }>('/api/admin/import-url', {
     method: 'POST',
     headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
     body: JSON.stringify({ url }),
   });
+}
+
+export function adminImportTikTok(url: string, adminKey?: string) {
+  return adminImportWebUrl(url, adminKey);
 }
 
 export function adminAddEpisode(

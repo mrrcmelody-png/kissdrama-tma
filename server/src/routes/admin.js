@@ -13,6 +13,7 @@ import {
   sanitizeUploadParams,
 } from '../storage/r2.js';
 import { resolveAndImportTikTokMedia } from '../storage/tiktok.js';
+import { resolveAndImportWebMedia } from '../storage/webMedia.js';
 
 function isSafeMediaUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -207,6 +208,22 @@ export function createAdminRouter(db, config, store = null) {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to import TikTok link';
       const isValidation = msg.includes('Link TikTok');
+      return res.status(isValidation ? 400 : 502).json({ error: msg });
+    }
+  });
+
+  router.post('/import-url', requireAdmin, async (req, res) => {
+    const rawUrl = String(req.body?.url || '').trim();
+    if (!rawUrl) {
+      return res.status(400).json({ error: 'Website URL is required' });
+    }
+    try {
+      const result = await resolveAndImportWebMedia(rawUrl, config.r2);
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to import URL media';
+      const isValidation =
+        msg.includes('Link') || msg.includes('Private') || msg.includes('IP');
       return res.status(isValidation ? 400 : 502).json({ error: msg });
     }
   });

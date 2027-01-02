@@ -3,9 +3,9 @@ import { upsertUser } from '../db.js';
 import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import { putR2BinaryObject } from '../storage/r2.js';
 import {
-  extractTikTokUrl,
-  resolveAndImportTikTokMedia,
-} from '../storage/tiktok.js';
+  extractFirstHttpUrl,
+  resolveAndImportWebMedia,
+} from '../storage/webMedia.js';
 
 const BOT_MAX_FILE_BYTES = 20 * 1024 * 1024;
 const mediaGroupBuffer = new Map();
@@ -218,9 +218,9 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  // Handle Admin pasting a TikTok link directly into Bot chat
-  const tiktokLink = msg.text ? extractTikTokUrl(msg.text) : null;
-  if (tiktokLink && db && msg.chat?.type === 'private') {
+  // Handle Admin pasting a TikTok or website media link directly into Bot chat
+  const webLink = msg.text ? extractFirstHttpUrl(msg.text) : null;
+  if (webLink && db && msg.chat?.type === 'private') {
     const senderId = String(from?.id || '');
     const adminIds = Array.isArray(config?.adminTelegramIds)
       ? config.adminTelegramIds
@@ -228,7 +228,7 @@ export async function handleTelegramUpdate(
     if (!adminIds.includes(senderId)) return;
 
     try {
-      const imported = await resolveAndImportTikTokMedia(tiktokLink, config?.r2);
+      const imported = await resolveAndImportWebMedia(webLink, config?.r2);
       if (imported.kind === 'photo' && imported.photoUrls.length > 0) {
         await publishPhotoPostFromBot({
           db,
@@ -237,7 +237,7 @@ export async function handleTelegramUpdate(
           botToken,
           webAppUrl,
           chatId,
-          captionText: imported.title || '',
+          captionText: imported.title || imported.description || '',
           photoUrls: imported.photoUrls,
           authorName: imported.authorName || '',
           audioUrl: imported.audioUrl || '',
@@ -245,7 +245,10 @@ export async function handleTelegramUpdate(
         return;
       }
 
-      const cleanCaption = String(imported.title || '').trim().slice(0, 220);
+      const cleanTitle = String(imported.title || '').trim().slice(0, 220);
+      const cleanCaption = String(imported.description || imported.title || '')
+        .trim()
+        .slice(0, 220);
       const authorLabel = String(imported.authorName || '').trim().slice(0, 60);
       const thumbUrl = imported.thumbnailUrl || '/posters/admin-avatar.jpg';
       const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, thumbUrl);
@@ -260,8 +263,8 @@ export async function handleTelegramUpdate(
         `).run(
           drama.id,
           nextEpisodeNumber,
-          cleanCaption || authorLabel || 'វីដេអូ TikTok',
-          cleanCaption || authorLabel || 'វីដេអូ TikTok',
+          cleanTitle || cleanCaption || authorLabel || 'វីដេអូថ្មី',
+          cleanTitle || cleanCaption || authorLabel || 'វីដេអូថ្មី',
           cleanCaption,
           cleanCaption,
           imported.videoUrl,
@@ -284,7 +287,7 @@ export async function handleTelegramUpdate(
         : null;
       await callTelegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: `✅ បានទាញវីដេអូពី TikTok និងផុសរួចរាល់!\n👤 ${authorLabel || 'TikTok'}\n📌 ${cleanCaption || authorLabel || 'វីដេអូ TikTok'} (${imported.durationSec}s)`,
+        text: `✅ បានទាញវីដេអូពី Link និងផុសរួចរាល់!\n👤 ${authorLabel || 'Web'}\n📌 ${cleanTitle || cleanCaption || 'វីដេអូថ្មី'} (${imported.durationSec}s)`,
         reply_markup: launchUrl
           ? {
               inline_keyboard: [
@@ -296,7 +299,7 @@ export async function handleTelegramUpdate(
     } catch (err) {
       await callTelegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: `⚠️ មិនអាចទាញ Link TikTok នេះបានទេ: ${err.message}`,
+        text: `⚠️ មិនអាចទាញ Link នេះបានទេ: ${err.message}`,
       }).catch(() => {});
     }
     return;
