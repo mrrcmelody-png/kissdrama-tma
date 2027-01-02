@@ -17,6 +17,7 @@ import {
 } from '../lib/videoThumb';
 import { getWatchedEpisodeIds, markEpisodeWatched } from '../lib/watched';
 import type { AdminProfile, Drama, FeedItem, Lang } from '../types';
+import { FloatingTelegramAd } from './FloatingTelegramAd';
 
 type DiscoverFilterTab = string;
 
@@ -172,7 +173,7 @@ export function DiscoverView({
   }
 
   return (
-    <div className="flex h-full flex-col bg-white text-black">
+    <div className="relative flex h-full flex-col bg-white text-black">
       {/* Fixed Top TikTok Search Bar & Tabs (solid white behind status bar, never overlapped by scroll) */}
       <div className="z-20 shrink-0 bg-white safe-top">
         <div className="mx-auto max-w-md pt-1">
@@ -270,7 +271,7 @@ export function DiscoverView({
       </div>
 
       {/* Scrollable Feed Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-6 no-scrollbar">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-24 no-scrollbar">
         <div className="mx-auto max-w-md">
         {/* Featured Admin Creator Banner Row (matching TikTok Search Profile row) */}
         <div className="flex items-center justify-between gap-3 px-3.5 py-3">
@@ -496,6 +497,16 @@ export function DiscoverView({
         )}
         </div>
       </div>
+
+      {/* Floating Telegram Incoming-Chat Ad on Discover screen */}
+      <FloatingTelegramAd
+        adminName={adminName}
+        adminPhotoUrl={adminPhotoUrl}
+        chatUrl={adminChatUrl}
+        chatCta={adminProfile?.chat_cta}
+        lang={lang}
+        wrapperClassName="absolute inset-x-0 bottom-3 z-30"
+      />
     </div>
   );
 }
