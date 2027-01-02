@@ -19,13 +19,36 @@ import { getFirstImageUrl, isVideoUrl } from '../lib/media';
 import type { AdminProfile, FeedItem, Lang, User } from '../types';
 import { FloatingTelegramAd } from './FloatingTelegramAd';
 
+function unlockGlobalAudioContext() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const win = window as unknown as { __kdAudioCtx?: AudioContext };
+    if (!win.__kdAudioCtx) {
+      win.__kdAudioCtx = new AudioCtx();
+    }
+    if (win.__kdAudioCtx.state === 'suspended') {
+      win.__kdAudioCtx.resume().catch(() => {});
+    }
+  } catch {
+    // Ignore AudioContext restrictions
+  }
+}
+
 function bindAudioUnlockHandlers(tryUnlock: () => void): () => void {
   const opts: AddEventListenerOptions = { capture: true, passive: true };
+  window.addEventListener('touchstart', tryUnlock, opts);
+  window.addEventListener('pointerdown', tryUnlock, opts);
   window.addEventListener('touchend', tryUnlock, opts);
   window.addEventListener('pointerup', tryUnlock, opts);
   window.addEventListener('click', tryUnlock, opts);
   window.addEventListener('keydown', tryUnlock, true);
   return () => {
+    window.removeEventListener('touchstart', tryUnlock, opts);
+    window.removeEventListener('pointerdown', tryUnlock, opts);
     window.removeEventListener('touchend', tryUnlock, opts);
     window.removeEventListener('pointerup', tryUnlock, opts);
     window.removeEventListener('click', tryUnlock, opts);
@@ -297,20 +320,28 @@ export const VideoSlide = memo(function VideoSlide({
             const tryUnlock = () => {
               const v = videoRef.current;
               if (cancelled || !v || !isActiveRef.current) return;
+              unlockGlobalAudioContext();
               v.muted = false;
               v.volume = 1;
               const p = v.play();
               if (p && typeof p.then === 'function') {
                 p.then(() => {
-                  if (!cancelled) {
-                    setAutoplayMuted(false);
-                    setPaused(false);
-                    removeUnlockListener?.();
-                    removeUnlockListener = null;
-                  }
+                  window.setTimeout(() => {
+                    if (cancelled || !videoRef.current) return;
+                    if (!videoRef.current.muted && !videoRef.current.paused) {
+                      setAutoplayMuted(false);
+                      setPaused(false);
+                      removeUnlockListener?.();
+                      removeUnlockListener = null;
+                    } else {
+                      videoRef.current.muted = true;
+                      setAutoplayMuted(true);
+                    }
+                  }, 60);
                 }).catch(() => {
                   if (!cancelled) {
                     v.muted = true;
+                    setAutoplayMuted(true);
                   }
                 });
               }
@@ -757,7 +788,23 @@ export const VideoSlide = memo(function VideoSlide({
                 }, 350);
               }
             }}
-            onCanPlay={clearBuffering}
+            onCanPlay={(e) => {
+              clearBuffering();
+              const vid = e.currentTarget;
+              if (isActiveRef.current && vid.paused && !paused) {
+                vid.muted = false;
+                vid.volume = 1;
+                vid.play().catch(() => {
+                  vid.muted = true;
+                  setAutoplayMuted(true);
+                  vid.play().catch(() => {});
+                });
+              }
+            }}
+            onVolumeChange={(e) => {
+              if (!isActiveRef.current) return;
+              setAutoplayMuted(Boolean(e.currentTarget.muted));
+            }}
             onPlaying={(e) => {
               const vid = e.currentTarget;
               if (!isActiveRef.current) {
