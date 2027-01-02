@@ -278,6 +278,23 @@ test('KissDrama REST API end-to-end flow', async (t) => {
   const createdDrama = (await createdDramaRes.json()).drama;
   assert.equal(createdDrama.total_episodes, 0);
 
+  const patchDramaRes = await fetch(
+    `${baseUrl}/api/admin/dramas/${createdDrama.id}`,
+    {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        title_km: 'រឿងថ្មីកែសម្រួល',
+        synopsis_km: 'ព័ត៌មានថ្មីសម្រាប់អ្នកមើលទាំងអស់',
+        tags: ['VIP8', 'New'],
+      }),
+    },
+  );
+  assert.equal(patchDramaRes.status, 200);
+  const patchedDrama = (await patchDramaRes.json()).drama;
+  assert.equal(patchedDrama.title_km, 'រឿងថ្មីកែសម្រួល');
+  assert.deepEqual(patchedDrama.tags, ['VIP8', 'New']);
+
   const createdEpRes = await fetch(
     `${baseUrl}/api/admin/dramas/${createdDrama.id}/episodes`,
     {

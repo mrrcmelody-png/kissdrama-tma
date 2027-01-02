@@ -295,6 +295,103 @@ export function createAdminRouter(db, config, store = null) {
     });
   });
 
+  router.patch('/dramas/:id', requireAdmin, (req, res) => {
+    const dramaId = Number(req.params.id);
+    if (!Number.isInteger(dramaId) || dramaId <= 0) {
+      return res.status(400).json({ error: 'Invalid drama id' });
+    }
+    const existing = db
+      .prepare('SELECT * FROM dramas WHERE id = ?')
+      .get(dramaId);
+    if (!existing) {
+      return res.status(404).json({ error: 'Drama not found' });
+    }
+
+    const body = req.body || {};
+    const titleKm =
+      typeof body.title_km === 'string' && body.title_km.trim()
+        ? body.title_km.trim().slice(0, 140)
+        : existing.title_km;
+    const titleEn =
+      typeof body.title_en === 'string' && body.title_en.trim()
+        ? body.title_en.trim().slice(0, 140)
+        : typeof body.title_km === 'string' && body.title_km.trim()
+          ? body.title_km.trim().slice(0, 140)
+          : existing.title_en;
+    const synopsisKm =
+      typeof body.synopsis_km === 'string'
+        ? body.synopsis_km.trim().slice(0, 600)
+        : existing.synopsis_km;
+    const synopsisEn =
+      typeof body.synopsis_en === 'string'
+        ? body.synopsis_en.trim().slice(0, 600)
+        : typeof body.synopsis_km === 'string'
+          ? body.synopsis_km.trim().slice(0, 600)
+          : existing.synopsis_en;
+    const genre =
+      typeof body.genre === 'string' && body.genre.trim()
+        ? body.genre.trim().slice(0, 40)
+        : existing.genre;
+
+    let tagsList;
+    if (Array.isArray(body.tags)) {
+      tagsList = body.tags.map((t) => String(t || '').trim()).filter(Boolean);
+    } else if (typeof body.tags === 'string') {
+      tagsList = body.tags
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+    } else {
+      try {
+        tagsList = JSON.parse(existing.tags || '[]');
+      } catch {
+        tagsList = [];
+      }
+    }
+
+    let posterUrl = existing.poster_url;
+    if (typeof body.poster_url === 'string' && body.poster_url.trim()) {
+      const candidate = body.poster_url.trim();
+      if (!isSafeProfilePhotoUrl(candidate)) {
+        return res.status(400).json({ error: 'Invalid poster_url' });
+      }
+      posterUrl = candidate;
+    }
+
+    db.prepare(`
+      UPDATE dramas
+      SET title_en = ?, title_km = ?, synopsis_en = ?, synopsis_km = ?,
+          genre = ?, tags = ?, poster_url = ?, backdrop_url = ?
+      WHERE id = ?
+    `).run(
+      titleEn,
+      titleKm,
+      synopsisEn,
+      synopsisKm,
+      genre,
+      JSON.stringify(tagsList),
+      posterUrl,
+      posterUrl,
+      dramaId,
+    );
+
+    const updated = db.prepare('SELECT * FROM dramas WHERE id = ?').get(dramaId);
+    store?.invalidateCatalog();
+    store?.markStateDirty();
+    triggerR2Sync();
+
+    return res.json({
+      ok: true,
+      drama: {
+        ...updated,
+        tags: tagsList,
+        is_featured: Boolean(updated.is_featured),
+        is_hot: Boolean(updated.is_hot),
+        is_favorite: false,
+      },
+    });
+  });
+
   router.delete('/dramas/:id', requireAdmin, (req, res) => {
     const dramaId = Number(req.params.id);
     if (!Number.isInteger(dramaId) || dramaId <= 0) {

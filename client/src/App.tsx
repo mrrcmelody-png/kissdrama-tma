@@ -840,12 +840,14 @@ export function App() {
           <DramaDetailModal
             dramaId={detailDramaId}
             lang={lang}
+            isAdmin={isAdmin}
             onClose={() => setDetailDramaId(null)}
             onPlayEpisode={jumpToDramaEpisode}
             onToggleFavorite={handleToggleFavorite}
             onShareDrama={(title, dramaId, episodeNumber) =>
               setShareTarget({ title, dramaId, episodeNumber })
             }
+            onDramaUpdated={refreshCatalog}
           />
         )}
 

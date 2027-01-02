@@ -350,6 +350,26 @@ export function adminDeleteDrama(dramaId: number, adminKey?: string) {
   });
 }
 
+export function adminUpdateDrama(
+  dramaId: number,
+  payload: {
+    title_en?: string;
+    title_km?: string;
+    synopsis_en?: string;
+    synopsis_km?: string;
+    genre?: string;
+    tags?: string[] | string;
+    poster_url?: string;
+  },
+  adminKey?: string,
+) {
+  return apiFetch<{ ok: boolean; drama: Drama }>(`/api/admin/dramas/${dramaId}`, {
+    method: 'PATCH',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    body: JSON.stringify(payload),
+  });
+}
+
 export function adminClearCatalog(adminKey?: string) {
   return apiFetch<{ ok: boolean }>('/api/admin/catalog', {
     method: 'DELETE',
