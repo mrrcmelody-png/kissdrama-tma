@@ -403,6 +403,7 @@ export function AdminProfileModal({
         adminPhotoUrl={adminPhotoUrl}
         chatUrl={adminChatUrl}
         chatCta={adminProfile?.chat_cta}
+        viewerUser={user}
         lang={lang}
       />
     </div>

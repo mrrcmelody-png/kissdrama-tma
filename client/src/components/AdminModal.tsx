@@ -1077,12 +1077,12 @@ export function AdminModal({
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-bold text-white/75">
-                    Chat Button Text (អក្សរលើប៊ូតុងឆាត)
+                    សារឆាតលើ Floating Ad (ប្រើ {'{name}'} សម្រាប់ឈ្មោះ User)
                   </label>
                   <input
                     value={profChatCta}
                     onChange={(e) => setProfChatCta(e.target.value)}
-                    placeholder="ឆាតមក Admin"
+                    placeholder="សួរស្ដីបងសម្លាញ់ {name}"
                     className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                   />
                 </div>

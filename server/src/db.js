@@ -376,7 +376,7 @@ export function getAdminPublicProfile(db, config) {
     bio: String(saved.bio || 'ឆាតមកបងៗ 🌹🦋🍒').trim(),
     note: String(saved.note || 'ឆាតមកអូន 😘').trim(),
     badge_text: String(saved.badge_text || 'ស្គាល់គ្នា').trim(),
-    chat_cta: String(saved.chat_cta || 'ឆាតមក Admin').trim(),
+    chat_cta: String(saved.chat_cta || 'សួរស្ដីបងសម្លាញ់').trim(),
     following_count: followingCount,
     followers_count: baseFollowers + (notifyRow?.cnt || 0),
     likes_base: likesBase,

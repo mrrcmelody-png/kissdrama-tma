@@ -635,6 +635,7 @@ export function App() {
               feed={feed}
               dramas={allDramas}
               adminProfile={adminProfile}
+              viewerUser={user}
               lang={lang}
               loading={feedLoading}
               isAdmin={isAdmin}

@@ -16,7 +16,7 @@ import {
   requestVideoThumbSnapshot,
 } from '../lib/videoThumb';
 import { getWatchedEpisodeIds, markEpisodeWatched } from '../lib/watched';
-import type { AdminProfile, Drama, FeedItem, Lang } from '../types';
+import type { AdminProfile, Drama, FeedItem, Lang, User } from '../types';
 import { FloatingTelegramAd } from './FloatingTelegramAd';
 
 type DiscoverFilterTab = string;
@@ -25,6 +25,7 @@ interface DiscoverViewProps {
   feed: FeedItem[];
   dramas: Drama[];
   adminProfile: AdminProfile | null;
+  viewerUser?: User | null;
   lang: Lang;
   loading: boolean;
   isAdmin?: boolean;
@@ -52,6 +53,7 @@ export function DiscoverView({
   feed,
   dramas,
   adminProfile,
+  viewerUser,
   lang,
   loading,
   isAdmin = false,
@@ -504,6 +506,7 @@ export function DiscoverView({
         adminPhotoUrl={adminPhotoUrl}
         chatUrl={adminChatUrl}
         chatCta={adminProfile?.chat_cta}
+        viewerUser={viewerUser}
         lang={lang}
         wrapperClassName="absolute inset-x-0 bottom-3 z-30"
       />
