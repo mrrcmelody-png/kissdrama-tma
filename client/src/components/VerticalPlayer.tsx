@@ -75,7 +75,10 @@ export function VerticalPlayer({
     typeof window !== 'undefined' ? window.innerHeight : 800,
   );
   const rafIdRef = useRef<number | null>(null);
+  const commitTimerRef = useRef<number | null>(null);
   const pendingOffsetRef = useRef<number>(0);
+  const dragBaseYRef = useRef<number>(0);
+  const visualIndexRef = useRef<number>(0);
   const swipeTargetIndexRef = useRef<number | null>(null);
   const hasMountedTrackRef = useRef<boolean>(false);
 
@@ -140,13 +143,31 @@ export function VerticalPlayer({
         window.innerHeight;
       heightRef.current = h;
       el.style.transition = animate
-        ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+        ? 'transform 210ms cubic-bezier(0.22, 1, 0.36, 1)'
         : 'none';
       const y = Math.round(-targetIndex * h + offsetPx);
       el.style.transform = `translate3d(0, ${y}px, 0)`;
     },
     [],
   );
+
+  const applyRawY = useCallback((yPx: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    el.style.transition = 'none';
+    el.style.transform = `translate3d(0, ${Math.round(yPx)}px, 0)`;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (commitTimerRef.current !== null) {
+        window.clearTimeout(commitTimerRef.current);
+      }
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+      }
+    };
+  }, []);
 
   // Keep slide position pixel-locked when WebView resizes (e.g. Telegram expand)
   useLayoutEffect(() => {
@@ -166,6 +187,7 @@ export function VerticalPlayer({
   }, [safeIndex, applyPixelTransform]);
 
   useLayoutEffect(() => {
+    visualIndexRef.current = safeIndex;
     if (swipeTargetIndexRef.current === safeIndex) {
       swipeTargetIndexRef.current = null;
       hasMountedTrackRef.current = true;
@@ -230,16 +252,31 @@ export function VerticalPlayer({
     const target = e.target as HTMLElement | null;
     if (target?.tagName === 'INPUT') return;
     cancelPendingDragFrame();
-    if (containerRef.current?.clientHeight) {
-      heightRef.current = containerRef.current.clientHeight;
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
     }
+    const h = containerRef.current?.clientHeight || heightRef.current || window.innerHeight;
+    heightRef.current = h;
     const el = trackRef.current;
+    let liveY = -visualIndexRef.current * h;
     if (el) {
-      // Freeze any in-flight swipe transition cleanly on touchstart so continuous swiping never jumps
+      const transformVal = window.getComputedStyle(el).transform;
+      if (transformVal && transformVal !== 'none') {
+        try {
+          liveY = new DOMMatrix(transformVal).m42;
+        } catch {
+          // Fallback to resting Y
+        }
+      }
       el.style.transition = 'none';
-      const y = Math.round(-safeIndex * (heightRef.current || window.innerHeight));
-      el.style.transform = `translate3d(0, ${y}px, 0)`;
+      el.style.transform = `translate3d(0, ${Math.round(liveY)}px, 0)`;
     }
+    dragBaseYRef.current = liveY;
+    visualIndexRef.current = Math.max(
+      0,
+      Math.min(visibleFeed.length - 1, Math.round(-liveY / h)),
+    );
     swipeTargetIndexRef.current = null;
     pendingOffsetRef.current = 0;
     gestureAxisRef.current = null;
@@ -254,22 +291,24 @@ export function VerticalPlayer({
     const rawDelta = e.touches[0].clientY - touchStartYRef.current;
 
     if (gestureAxisRef.current === null) {
-      if (Math.abs(rawDx) < 6 && Math.abs(rawDelta) < 6) return;
+      if (Math.abs(rawDx) < 5 && Math.abs(rawDelta) < 5) return;
       gestureAxisRef.current =
-        Math.abs(rawDx) > Math.abs(rawDelta) * 1.1 ? 'x' : 'y';
+        Math.abs(rawDx) > Math.abs(rawDelta) * 1.15 ? 'x' : 'y';
     }
     if (gestureAxisRef.current === 'x') return;
 
-    // Rubber-band damping at top/bottom bounds
-    const atTop = safeIndex === 0 && rawDelta > 0;
-    const atBottom = safeIndex >= visibleFeed.length - 1 && rawDelta < 0;
-    pendingOffsetRef.current = atTop || atBottom ? rawDelta * 0.25 : rawDelta;
+    const minY = -Math.max(0, visibleFeed.length - 1) * (heightRef.current || 640);
+    const desiredY = dragBaseYRef.current + rawDelta;
+    let clampedY = desiredY;
+    if (desiredY > 0) clampedY = desiredY * 0.25;
+    else if (desiredY < minY) clampedY = minY + (desiredY - minY) * 0.25;
+    pendingOffsetRef.current = clampedY - dragBaseYRef.current;
 
     if (rafIdRef.current === null) {
       rafIdRef.current = requestAnimationFrame(() => {
         rafIdRef.current = null;
         if (touchStartYRef.current !== null) {
-          applyPixelTransform(safeIndex, pendingOffsetRef.current, false);
+          applyRawY(dragBaseYRef.current + pendingOffsetRef.current);
         }
       });
     }
@@ -289,26 +328,32 @@ export function VerticalPlayer({
     touchStartYRef.current = null;
 
     const h = heightRef.current || 640;
-    const threshold = Math.min(60, h * 0.13);
+    const threshold = Math.min(54, h * 0.12);
     const velocity = Math.abs(deltaY) / elapsed;
     const isSwipe =
-      Math.abs(deltaY) >= threshold || (Math.abs(deltaY) >= 16 && velocity > 0.3);
-    if (!isSwipe) {
-      applyPixelTransform(safeIndex, 0, true);
-      return;
+      Math.abs(deltaY) >= threshold || (Math.abs(deltaY) >= 14 && velocity > 0.26);
+
+    const anchorIdx = visualIndexRef.current;
+    let targetIdx = anchorIdx;
+    if (isSwipe) {
+      if (deltaY > 0 && anchorIdx < visibleFeed.length - 1) {
+        targetIdx = anchorIdx + 1;
+      } else if (deltaY < 0 && anchorIdx > 0) {
+        targetIdx = anchorIdx - 1;
+      }
     }
-    if (deltaY > 0 && safeIndex < visibleFeed.length - 1) {
-      const nextIdx = safeIndex + 1;
-      swipeTargetIndexRef.current = nextIdx;
-      applyPixelTransform(nextIdx, 0, true);
-      goNext();
-    } else if (deltaY < 0 && safeIndex > 0) {
-      const prevIdx = safeIndex - 1;
-      swipeTargetIndexRef.current = prevIdx;
-      applyPixelTransform(prevIdx, 0, true);
-      goPrev();
-    } else {
-      applyPixelTransform(safeIndex, 0, true);
+
+    visualIndexRef.current = targetIdx;
+    // Run the 210ms GPU glide completely free of React re-renders or video decoder work
+    applyPixelTransform(targetIdx, 0, true);
+
+    if (targetIdx !== safeIndex) {
+      commitTimerRef.current = window.setTimeout(() => {
+        commitTimerRef.current = null;
+        swipeTargetIndexRef.current = targetIdx;
+        triggerHaptic('light');
+        onChangeIndex(targetIdx);
+      }, 215);
     }
   }
 
@@ -468,12 +513,24 @@ export function VerticalPlayer({
             const isNext = idx === safeIndex + 1;
             const shouldLoad = isActive || isNext || idx === safeIndex - 1;
             if (!shouldLoad) {
+              const showPreview = Math.abs(idx - safeIndex) <= 3;
+              const previewSrc =
+                showPreview && (item.thumbnail_url || item.drama_poster_url);
               return (
                 <div
                   key={item.id}
-                  className="h-full w-full shrink-0 bg-black"
+                  className="flex h-full w-full shrink-0 items-center justify-center bg-black"
                   style={{ contain: 'strict' }}
-                />
+                >
+                  {previewSrc && (
+                    <img
+                      src={previewSrc}
+                      alt=""
+                      decoding="async"
+                      className="h-full w-full object-contain"
+                    />
+                  )}
+                </div>
               );
             }
             return (

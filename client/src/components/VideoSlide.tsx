@@ -187,6 +187,11 @@ export const VideoSlide = memo(function VideoSlide({
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
+      if (video) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
     };
   }, [item.video_url, item.stream_type, shouldLoad, isPhotoPost]);
 
@@ -573,6 +578,7 @@ export const VideoSlide = memo(function VideoSlide({
               }
             }}
             onError={() => setVideoError(true)}
+            style={{ transform: 'translateZ(0)' }}
             className="relative z-10 h-full w-full object-contain"
           />
         </>
