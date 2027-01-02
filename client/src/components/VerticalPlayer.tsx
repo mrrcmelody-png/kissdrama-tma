@@ -69,6 +69,7 @@ export function VerticalPlayer({
   const scrollSourceRef = useRef<boolean>(false);
   const hasMountedRef = useRef<boolean>(false);
   const safeIndexRef = useRef<number>(0);
+  const isTouchingRef = useRef<boolean>(false);
   const touchStartYRef = useRef<number | null>(null);
   const touchStartXRef = useRef<number>(0);
   const touchStartScrollTopRef = useRef<number>(0);
@@ -171,8 +172,14 @@ export function VerticalPlayer({
     if (el) {
       const h = el.clientHeight;
       if (h > 0) {
-        const nearest = Math.round(el.scrollTop / h);
-        if (Math.abs(el.scrollTop - nearest * h) <= 6 && nearest !== safeIndexRef.current) {
+        const nearest = Math.max(
+          0,
+          Math.min(visibleFeed.length - 1, Math.round(el.scrollTop / h)),
+        );
+        const dist = Math.abs(el.scrollTop - nearest * h);
+        // Switch active slide immediately once momentum snap brings it >=68% into view for 0ms start
+        const threshold = isTouchingRef.current ? 6 : h * 0.32;
+        if (dist <= threshold && nearest !== safeIndexRef.current) {
           commitSettledScroll();
           return;
         }
@@ -185,6 +192,7 @@ export function VerticalPlayer({
   }
 
   function handleScrollerTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    isTouchingRef.current = true;
     if (drawerOpen || commentsEpisodeId !== null) return;
     const el = scrollerRef.current;
     if (!el || e.touches.length !== 1) return;
@@ -194,6 +202,7 @@ export function VerticalPlayer({
   }
 
   function handleScrollerTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+    isTouchingRef.current = false;
     const startY = touchStartYRef.current;
     touchStartYRef.current = null;
     if (startY === null || drawerOpen || commentsEpisodeId !== null) return;
@@ -204,15 +213,33 @@ export function VerticalPlayer({
     const dx = e.changedTouches[0].clientX - touchStartXRef.current;
     const isVerticalDrag = Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.2;
     const stuckAtBoundary = Math.abs(el.scrollTop - touchStartScrollTopRef.current) <= 4;
-    if (!isVerticalDrag || !stuckAtBoundary) return;
+    if (isVerticalDrag && stuckAtBoundary) {
+      // Wrap smoothly if user pulls DOWN at the very top (index 0) or UP at the bottom
+      if (dy > 48 && safeIndexRef.current === 0) {
+        triggerHaptic('light');
+        onChangeIndex(visibleFeed.length - 1);
+        return;
+      }
+      if (dy < -48 && safeIndexRef.current >= visibleFeed.length - 1) {
+        triggerHaptic('light');
+        onChangeIndex(0);
+        return;
+      }
+    }
 
-    // Wrap smoothly if user pulls DOWN at the very top (index 0) or UP at the bottom
-    if (dy > 48 && safeIndexRef.current === 0) {
-      triggerHaptic('light');
-      onChangeIndex(visibleFeed.length - 1);
-    } else if (dy < -48 && safeIndexRef.current >= visibleFeed.length - 1) {
-      triggerHaptic('light');
-      onChangeIndex(0);
+    // Also kick off playback immediately if flick momentum already crossed 65% of the next slide
+    const h = el.clientHeight;
+    if (h > 0) {
+      const nearest = Math.max(
+        0,
+        Math.min(visibleFeed.length - 1, Math.round(el.scrollTop / h)),
+      );
+      if (
+        nearest !== safeIndexRef.current &&
+        Math.abs(el.scrollTop - nearest * h) <= h * 0.35
+      ) {
+        commitSettledScroll();
+      }
     }
   }
 
@@ -273,16 +300,17 @@ export function VerticalPlayer({
         }
       }
 
-      const nextVideo = visibleFeed[safeIndex + 1];
+      // Pre-warm slide +2 header chunk cleanly (slides -1 and +1 already pre-buffer via <video preload="auto">)
+      const lookaheadVideo = visibleFeed[safeIndex + 2];
       if (
-        nextVideo &&
-        nextVideo.stream_type !== 'hls' &&
-        nextVideo.video_url.startsWith('https://') &&
-        !nextVideo.video_url.toLowerCase().includes('.m3u8') &&
-        !prewarmedUrlsRef.current.has(nextVideo.video_url)
+        lookaheadVideo &&
+        lookaheadVideo.stream_type !== 'hls' &&
+        lookaheadVideo.video_url.startsWith('https://') &&
+        !lookaheadVideo.video_url.toLowerCase().includes('.m3u8') &&
+        !prewarmedUrlsRef.current.has(lookaheadVideo.video_url)
       ) {
-        prewarmedUrlsRef.current.add(nextVideo.video_url);
-        fetch(nextVideo.video_url, {
+        prewarmedUrlsRef.current.add(lookaheadVideo.video_url);
+        fetch(lookaheadVideo.video_url, {
           headers: { Range: 'bytes=0-262143' },
           mode: 'cors',
           signal: controller.signal,
@@ -420,6 +448,10 @@ export function VerticalPlayer({
           onScroll={handleScroll}
           onTouchStart={handleScrollerTouchStart}
           onTouchEnd={handleScrollerTouchEnd}
+          onTouchCancel={() => {
+            isTouchingRef.current = false;
+            touchStartYRef.current = null;
+          }}
           className="h-full w-full snap-y snap-mandatory overflow-y-auto bg-black no-scrollbar"
           style={{
             overscrollBehaviorY: 'contain',
@@ -430,6 +462,7 @@ export function VerticalPlayer({
           {visibleFeed.map((item, idx) => {
             const isActive = idx === safeIndex;
             const isNext = idx === safeIndex + 1;
+            const isPrev = idx === safeIndex - 1;
             const shouldRenderSlide = Math.abs(idx - safeIndex) <= 2;
             const showPreview = !shouldRenderSlide && Math.abs(idx - safeIndex) <= 4;
             const previewSrc =
@@ -447,6 +480,7 @@ export function VerticalPlayer({
                     lang={lang}
                     isActive={isActive}
                     isNext={isNext}
+                    isPrev={isPrev}
                     shouldLoad={shouldRenderSlide}
                     isAdmin={isAdmin}
                     playbackRate={PLAYBACK_SPEEDS[speedIdx]}

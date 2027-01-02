@@ -23,6 +23,7 @@ interface VideoSlideProps {
   lang: Lang;
   isActive: boolean;
   isNext?: boolean;
+  isPrev?: boolean;
   shouldLoad: boolean;
   isAdmin?: boolean;
   playbackRate: number;
@@ -45,6 +46,7 @@ export const VideoSlide = memo(function VideoSlide({
   lang,
   isActive,
   isNext = false,
+  isPrev = false,
   shouldLoad,
   playbackRate,
   autoPlayNext,
@@ -82,23 +84,39 @@ export const VideoSlide = memo(function VideoSlide({
   const [duration, setDuration] = useState(item.duration_sec || 60);
   const [centerFlash, setCenterFlash] = useState<'play' | 'pause' | null>(null);
   const [hearts, setHearts] = useState<Array<{ id: number; x: number; y: number }>>([]);
-  const [nextPreloadReady, setNextPreloadReady] = useState(false);
+  const isNearActive = isActive || isNext || isPrev;
+  const [neighborPreloadReady, setNeighborPreloadReady] = useState(isActive);
+  const wasMountedRef = useRef<boolean>(isActive);
 
   // TikTok Photo & Mixed Video+Photo horizontal carousel state
   const photos = item.photo_urls && item.photo_urls.length > 0 ? item.photo_urls : [];
   const isPhotoPost = photos.length > 0 || item.stream_type === 'photo';
   const hasMixedVideo = isPhotoPost && photos.some((u) => isVideoUrl(u));
   const bgAudioUrl = isPhotoPost ? (item.audio_url || '').trim() : '';
-  const shouldMountVideo = !isPhotoPost && (isActive || (isNext && nextPreloadReady));
+  const shouldMountVideo =
+    !isPhotoPost && (isActive || (isNearActive && neighborPreloadReady));
+  if (shouldMountVideo) {
+    wasMountedRef.current = true;
+  } else if (!isNearActive) {
+    wasMountedRef.current = false;
+  }
 
   useEffect(() => {
-    if (!isNext || isActive || isPhotoPost) {
-      setNextPreloadReady(false);
+    if (isPhotoPost) {
+      setNeighborPreloadReady(false);
       return;
     }
-    const timer = window.setTimeout(() => setNextPreloadReady(true), 90);
+    if (isActive || (isNearActive && wasMountedRef.current)) {
+      setNeighborPreloadReady(true);
+      return;
+    }
+    if (!isNearActive) {
+      setNeighborPreloadReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setNeighborPreloadReady(true), 120);
     return () => window.clearTimeout(timer);
-  }, [isNext, isActive, isPhotoPost]);
+  }, [isNearActive, isActive, isPhotoPost]);
   const [photoIndex, setPhotoIndex] = useState(0);
   const currentSlideUrl = isPhotoPost ? photos[photoIndex] || '' : '';
   const currentSlideIsVideo = isPhotoPost && isVideoUrl(currentSlideUrl);
@@ -265,8 +283,9 @@ export const VideoSlide = memo(function VideoSlide({
       }
     } else {
       video.muted = true;
-      if (!primedRef.current) {
-        // Force iOS WKWebView AVPlayer to pre-buffer initial keyframes while muted offscreen
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (isIOS && !primedRef.current) {
+        // Pre-warm iOS WKWebView AVPlayer decoder offscreen without flushing frame 0 on Android
         const primePromise = video.play();
         if (primePromise && typeof primePromise.catch === 'function') {
           primePromise.catch(() => {});
@@ -689,7 +708,7 @@ export const VideoSlide = memo(function VideoSlide({
                 if (!primedRef.current) {
                   primedRef.current = true;
                   vid.pause();
-                  if (vid.currentTime > 0) {
+                  if (vid.currentTime > 0.35) {
                     vid.currentTime = 0;
                   }
                 }
