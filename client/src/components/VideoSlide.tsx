@@ -525,6 +525,7 @@ export const VideoSlide = memo(function VideoSlide({
       ? currentSlideUrl
       : safeImageThumb;
   const rawAuthor = (item.author_name || '').trim();
+  const rawAuthorPhoto = (item.author_photo_url || '').trim();
   const isGenericContainer =
     item.drama_slug === 'linfafa-vip8-drops' ||
     dramaTitle.includes('LinFafa VIP8');
@@ -796,13 +797,26 @@ export const VideoSlide = memo(function VideoSlide({
             className="block rounded-full bg-gradient-to-tr from-[#0099ff] via-[#25F4EE] to-[#20e89e] p-[2.5px] shadow-lg active:scale-95"
             title={displayHeading}
           >
-            <span className="block h-11 w-11 overflow-hidden rounded-full bg-black ring-2 ring-white">
-              <img
-                src={avatarSrc}
-                alt={displayHeading}
-                decoding="async"
-                className="h-full w-full object-cover"
-              />
+            <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full bg-black ring-2 ring-white">
+              {rawAuthorPhoto ? (
+                <img
+                  src={rawAuthorPhoto}
+                  alt={displayHeading}
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+              ) : rawAuthor ? (
+                <span className="flex h-full w-full items-center justify-center bg-[#EA4C89] text-lg font-extrabold text-white">
+                  {rawAuthor.charAt(0).toUpperCase()}
+                </span>
+              ) : (
+                <img
+                  src={avatarSrc}
+                  alt={displayHeading}
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+              )}
             </span>
           </button>
           <button

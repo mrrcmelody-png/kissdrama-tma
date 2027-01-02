@@ -232,7 +232,8 @@ export function parseHtmlMedia(html, pageUrl) {
     for (const v of metaMap.get(key) || []) pushVideo(v);
   }
 
-  // JSON-LD VideoObject contentUrl
+  // JSON-LD VideoObject contentUrl / author
+  let ldAuthorName = '';
   const ldMatches = html.matchAll(
     /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
   );
@@ -242,9 +243,60 @@ export function parseHtmlMedia(html, pageUrl) {
       const items = Array.isArray(parsed) ? parsed : [parsed];
       for (const item of items) {
         if (item?.contentUrl) pushVideo(String(item.contentUrl));
+        if (!ldAuthorName && item?.author?.name) {
+          ldAuthorName = decodeHtmlEntities(String(item.author.name))
+            .replace(/\s+/g, ' ')
+            .trim();
+        }
       }
     } catch {
       // Ignore invalid JSON-LD
+    }
+  }
+
+  // Extract uploader / author profile name and avatar (supports EroMe #user_name/#user_icon & general pages)
+  const userNameMatch = html.match(
+    /<a\b[^>]*id=["']user_name["'][^>]*>([\s\S]*?)<\/a>/i,
+  );
+  const rawUserName = userNameMatch
+    ? decodeHtmlEntities(userNameMatch[1].replace(/<[^>]+>/g, ''))
+    : '';
+  const sharedByMatch = rawDesc.match(/\bshared by\s+([A-Za-z0-9_.-]{2,40})\b/i);
+  const authorName = (
+    rawUserName ||
+    metaMap.get('author')?.[0] ||
+    ldAuthorName ||
+    sharedByMatch?.[1] ||
+    ''
+  )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+
+  let authorAvatarUrl = '';
+  const userIconBlock = html.match(
+    /<a\b[^>]*id=["']user_icon["'][^>]*>([\s\S]*?)<\/a>/i,
+  );
+  if (userIconBlock) {
+    const avImg = userIconBlock[1].match(/<img\b[^>]*>/i);
+    if (avImg) {
+      const src =
+        extractAttr(avImg[0], 'data-src') ||
+        extractAttr(avImg[0], 'data-original') ||
+        extractAttr(avImg[0], 'src');
+      if (src) authorAvatarUrl = resolveMaybeRelative(src, pageUrl);
+    }
+  }
+  if (!authorAvatarUrl) {
+    const avTag = html.match(
+      /<img\b[^>]*class=["'][^"']*(?:user-avatar|author-avatar|profile-avatar|uploader-avatar)[^"']*["'][^>]*>/i,
+    );
+    if (avTag) {
+      const src =
+        extractAttr(avTag[0], 'data-src') ||
+        extractAttr(avTag[0], 'data-original') ||
+        extractAttr(avTag[0], 'src');
+      if (src) authorAvatarUrl = resolveMaybeRelative(src, pageUrl);
     }
   }
 
@@ -314,6 +366,7 @@ export function parseHtmlMedia(html, pageUrl) {
     if (!src) continue;
     const abs = resolveMaybeRelative(src, pageUrl);
     if (!abs || isLikelyIconOrTracker(abs) || isVideoMediaUrl(abs)) continue;
+    if (authorAvatarUrl && abs === authorAvatarUrl) continue;
     if (seenBodyUrls.has(abs)) continue;
     seenBodyUrls.add(abs);
     const isAlbumStyled =
@@ -361,6 +414,8 @@ export function parseHtmlMedia(html, pageUrl) {
   return {
     title,
     description,
+    authorName,
+    authorAvatarUrl,
     videoCandidates,
     imageCandidates,
     orderedBodyMedia,
@@ -424,6 +479,7 @@ export async function resolveAndImportWebMedia(
       title: '',
       description: '',
       authorName: new URL(cleanUrl).hostname.replace(/^www\./, ''),
+      authorAvatarUrl: '',
       videoUrl: cleanUrl,
       thumbnailUrl: '',
       audioUrl: '',
@@ -470,6 +526,7 @@ export async function resolveAndImportWebMedia(
       title: '',
       description: '',
       authorName: hostAuthor,
+      authorAvatarUrl: '',
       videoUrl,
       thumbnailUrl: '',
       audioUrl: '',
@@ -500,6 +557,7 @@ export async function resolveAndImportWebMedia(
       title: '',
       description: '',
       authorName: hostAuthor,
+      authorAvatarUrl: '',
       videoUrl: photoUrl,
       thumbnailUrl: photoUrl,
       audioUrl: '',
@@ -565,6 +623,16 @@ export async function resolveAndImportWebMedia(
     );
   }
 
+  const resolvedAuthorName = parsed.authorName || hostAuthor;
+  let finalAuthorAvatarUrl = '';
+  if (parsed.authorAvatarUrl) {
+    finalAuthorAvatarUrl = await mirrorImageUrl(
+      parsed.authorAvatarUrl,
+      'posters/web-avatar',
+      false,
+    ).catch(() => '');
+  }
+
   // Check if the HTML page is an album with multiple videos and/or mixed videos + photos
   const bodyVideos = parsed.orderedBodyMedia.filter((m) => m.type === 'video');
   const bodyAlbumPhotos = parsed.orderedBodyMedia.filter(
@@ -615,7 +683,8 @@ export async function resolveAndImportWebMedia(
         kind: 'mixed',
         title: parsed.title,
         description: parsed.description,
-        authorName: hostAuthor,
+        authorName: resolvedAuthorName,
+        authorAvatarUrl: finalAuthorAvatarUrl,
         videoUrl: firstVideo,
         thumbnailUrl: firstThumb,
         audioUrl: '',
@@ -642,7 +711,8 @@ export async function resolveAndImportWebMedia(
         kind: 'video',
         title: parsed.title,
         description: parsed.description,
-        authorName: hostAuthor,
+        authorName: resolvedAuthorName,
+        authorAvatarUrl: finalAuthorAvatarUrl,
         videoUrl: finalVideoUrl,
         thumbnailUrl: finalThumbUrl,
         audioUrl: '',
@@ -678,7 +748,8 @@ export async function resolveAndImportWebMedia(
     kind: 'photo',
     title: parsed.title,
     description: parsed.description,
-    authorName: hostAuthor,
+    authorName: resolvedAuthorName,
+    authorAvatarUrl: finalAuthorAvatarUrl,
     videoUrl: collectedPhotos[0],
     thumbnailUrl: collectedPhotos[0],
     audioUrl: '',

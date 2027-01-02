@@ -874,6 +874,8 @@ test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gall
         <meta property="og:image" content="https://cdn.example.com/thumbs/p1.jpg" />
       </head>
       <body>
+        <a href="https://gallery.example.com/georgy156" id="user_icon"><img src="https://cdn.example.com/u/georgy.jpg" /></a>
+        <a href="https://gallery.example.com/georgy156" id="user_name">georgy156</a>
         <img src="/assets/favicon.svg" />
         <img src="/img/logo-vertical.png" />
         <img src="/img/bg.jpg" />
@@ -896,6 +898,8 @@ test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gall
     },
   );
   assert.equal(webPhotoRes.kind, 'photo');
+  assert.equal(webPhotoRes.authorName, 'georgy156');
+  assert.equal(webPhotoRes.authorAvatarUrl, 'https://cdn.example.com/u/georgy.jpg');
   assert.deepEqual(webPhotoRes.photoUrls, [
     'https://cdn.example.com/p1.jpg',
     'https://cdn.example.com/p2.webp',

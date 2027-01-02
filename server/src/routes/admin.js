@@ -307,11 +307,12 @@ export function createAdminRouter(db, config, store = null) {
       return res.status(404).json({ error: 'Drama not found' });
     }
     const epRows = db
-      .prepare('SELECT video_url, photo_urls, audio_url FROM episodes WHERE drama_id = ?')
+      .prepare('SELECT video_url, photo_urls, audio_url, author_photo_url FROM episodes WHERE drama_id = ?')
       .all(dramaId);
     const epUrls = epRows.flatMap((e) => [
       e.video_url,
       e.audio_url,
+      e.author_photo_url,
       ...parsePhotoUrls(e.photo_urls),
     ]);
 
@@ -329,10 +330,17 @@ export function createAdminRouter(db, config, store = null) {
 
   router.delete('/catalog', requireAdmin, async (_req, res) => {
     const dramaRows = db.prepare('SELECT poster_url FROM dramas').all();
-    const epRows = db.prepare('SELECT video_url, photo_urls, audio_url FROM episodes').all();
+    const epRows = db
+      .prepare('SELECT video_url, photo_urls, audio_url, author_photo_url FROM episodes')
+      .all();
     const urls = [
       ...dramaRows.map((d) => d.poster_url),
-      ...epRows.flatMap((e) => [e.video_url, e.audio_url, ...parsePhotoUrls(e.photo_urls)]),
+      ...epRows.flatMap((e) => [
+        e.video_url,
+        e.audio_url,
+        e.author_photo_url,
+        ...parsePhotoUrls(e.photo_urls),
+      ]),
     ];
 
     db.exec('BEGIN');
@@ -435,6 +443,8 @@ export function createAdminRouter(db, config, store = null) {
     const discoverTab = String(body.discover_tab || '').trim().slice(0, 30);
     const searchTag = String(body.search_tag || '').trim().slice(0, 120);
     const authorName = String(body.author_name || '').trim().slice(0, 60);
+    const rawAuthorPhotoUrl = String(body.author_photo_url || '').trim();
+    const authorPhotoUrl = isSafeMediaUrl(rawAuthorPhotoUrl) ? rawAuthorPhotoUrl : '';
     const rawAudioUrl = String(body.audio_url || '').trim();
     const audioUrl = isSafeMediaUrl(rawAudioUrl) ? rawAudioUrl : '';
     const durationSec = Math.max(5, Number(body.duration_sec) || 60);
@@ -445,9 +455,9 @@ export function createAdminRouter(db, config, store = null) {
         .prepare(`
           INSERT INTO episodes (
             drama_id, episode_number, title_en, title_km,
-            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag, author_name, audio_url,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label, is_pinned, discover_tab, search_tag, author_name, author_photo_url, audio_url,
             thumbnail_url, duration_sec
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `)
         .run(
           dramaId,
@@ -466,6 +476,7 @@ export function createAdminRouter(db, config, store = null) {
           discoverTab,
           searchTag,
           authorName,
+          authorPhotoUrl,
           audioUrl,
           thumbUrl,
           durationSec,
@@ -612,7 +623,7 @@ export function createAdminRouter(db, config, store = null) {
       return res.status(400).json({ error: 'Invalid episode id' });
     }
     const ep = db
-      .prepare('SELECT id, drama_id, video_url, photo_urls, audio_url FROM episodes WHERE id = ?')
+      .prepare('SELECT id, drama_id, video_url, photo_urls, audio_url, author_photo_url FROM episodes WHERE id = ?')
       .get(episodeId);
     if (!ep) {
       return res.status(404).json({ error: 'Episode not found' });
@@ -639,7 +650,7 @@ export function createAdminRouter(db, config, store = null) {
     store?.markStateDirty();
     triggerR2Sync();
     // Only delete R2 media files when admin explicitly deletes the episode
-    cleanupR2Urls([ep.video_url, ep.audio_url, ...epPhotoUrls]);
+    cleanupR2Urls([ep.video_url, ep.audio_url, ep.author_photo_url, ...epPhotoUrls]);
     return res.json({ ok: true, deleted_id: episodeId });
   });
 

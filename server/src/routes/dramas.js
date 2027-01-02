@@ -177,6 +177,7 @@ export function createDramasRouter(db, requireAuth, store = null) {
           discover_tab: ep.discover_tab || '',
           search_tag: ep.search_tag || '',
           author_name: ep.author_name || '',
+          author_photo_url: ep.author_photo_url || '',
           audio_url: ep.audio_url || '',
           real_views_count: ep.real_views_count ?? 0,
           is_liked: likedEpisodeIds.has(ep.id),

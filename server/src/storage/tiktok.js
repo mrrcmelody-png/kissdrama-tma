@@ -108,6 +108,7 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
   )
     .trim()
     .slice(0, 60);
+  const authorAvatarUrl = resolveAbsoluteUrl(data.author?.avatar || '', origin);
   const durationSec = Math.max(5, Math.round(Number(data.duration) || 30));
 
   if (images.length === 0 && !playUrl) {
@@ -118,6 +119,7 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
     kind: images.length > 0 ? 'photo' : 'video',
     title,
     authorName,
+    authorAvatarUrl,
     playUrl,
     coverUrl,
     musicUrl,
@@ -173,6 +175,9 @@ async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
   )
     .trim()
     .slice(0, 60);
+  const authorAvatarUrl = String(
+    item.author?.avatarMedium || item.author?.avatarThumb || '',
+  ).trim();
   const durationSec = Math.max(5, Math.round(Number(item.video?.duration) || 30));
 
   if (images.length === 0 && !playUrl) {
@@ -183,6 +188,7 @@ async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
     kind: images.length > 0 ? 'photo' : 'video',
     title,
     authorName,
+    authorAvatarUrl,
     playUrl,
     coverUrl,
     musicUrl,
@@ -222,6 +228,7 @@ export async function resolveAndImportTikTokMedia(
       kind: resolved.kind,
       title: resolved.title,
       authorName: resolved.authorName || '',
+      authorAvatarUrl: resolved.authorAvatarUrl || '',
       videoUrl: resolved.kind === 'photo' ? resolved.images[0] : resolved.playUrl,
       thumbnailUrl:
         resolved.coverUrl ||
@@ -234,6 +241,28 @@ export async function resolveAndImportTikTokMedia(
   }
 
   const extraHeaders = resolved.referer ? { Referer: resolved.referer } : {};
+
+  let mirroredAuthorAvatar = '';
+  if (resolved.authorAvatarUrl) {
+    try {
+      const { buffer: avBuf, contentType: avCt } = await fetchBinaryWithLimit(
+        resolved.authorAvatarUrl,
+        MAX_IMAGE_BYTES,
+        fetchImpl,
+        extraHeaders,
+      );
+      const avMime = avCt.startsWith('image/') ? avCt : 'image/jpeg';
+      const avExt = avMime.includes('png')
+        ? '.png'
+        : avMime.includes('webp')
+          ? '.webp'
+          : '.jpg';
+      const avKey = `posters/tt-avatar-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${avExt}`;
+      mirroredAuthorAvatar = await putR2BinaryObject(r2Config, avKey, avBuf, avMime);
+    } catch {
+      // Optional avatar fallback
+    }
+  }
 
   if (resolved.kind === 'photo') {
     const mirroredPhotos = [];
@@ -286,6 +315,7 @@ export async function resolveAndImportTikTokMedia(
       kind: 'photo',
       title: resolved.title,
       authorName: resolved.authorName || '',
+      authorAvatarUrl: mirroredAuthorAvatar,
       videoUrl: mirroredPhotos[0],
       thumbnailUrl: mirroredPhotos[0],
       audioUrl: mirroredAudioUrl,
@@ -338,6 +368,7 @@ export async function resolveAndImportTikTokMedia(
     kind: 'video',
     title: resolved.title,
     authorName: resolved.authorName || '',
+    authorAvatarUrl: mirroredAuthorAvatar,
     videoUrl: mirroredVideoUrl,
     thumbnailUrl: mirroredThumbUrl,
     audioUrl: '',

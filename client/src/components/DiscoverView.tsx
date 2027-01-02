@@ -455,15 +455,23 @@ export function DiscoverView({
                   {/* Creator avatar + name + Likes footer */}
                   <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-neutral-500">
                     <div className="flex min-w-0 items-center gap-1.5">
-                      <img
-                        src={
-                          (item.author_name || '').trim() && getFirstImageUrl(item)
-                            ? getFirstImageUrl(item)
-                            : adminPhotoUrl
-                        }
-                        alt=""
-                        className="h-4 w-4 shrink-0 rounded-full object-cover"
-                      />
+                      {(item.author_photo_url || '').trim() ? (
+                        <img
+                          src={(item.author_photo_url || '').trim()}
+                          alt=""
+                          className="h-4 w-4 shrink-0 rounded-full object-cover"
+                        />
+                      ) : (item.author_name || '').trim() ? (
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#EA4C89] text-[9px] font-extrabold text-white">
+                          {(item.author_name || '').trim().charAt(0).toUpperCase()}
+                        </span>
+                      ) : (
+                        <img
+                          src={adminPhotoUrl}
+                          alt=""
+                          className="h-4 w-4 shrink-0 rounded-full object-cover"
+                        />
+                      )}
                       <span className="truncate font-medium text-neutral-700">
                         {(item.author_name || '').trim() || adminName}
                       </span>

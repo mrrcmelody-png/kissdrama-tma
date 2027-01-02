@@ -364,6 +364,7 @@ export function adminImportWebUrl(url: string, adminKey?: string) {
     title: string;
     description?: string;
     authorName?: string;
+    authorAvatarUrl?: string;
     videoUrl: string;
     thumbnailUrl: string;
     audioUrl?: string;
@@ -399,6 +400,7 @@ export function adminAddEpisode(
     discover_tab?: string;
     search_tag?: string;
     author_name?: string;
+    author_photo_url?: string;
     audio_url?: string;
     duration_sec: number;
     notify_users?: boolean;
