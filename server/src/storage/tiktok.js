@@ -69,7 +69,7 @@ async function fetchBinaryWithLimit(url, maxBytes, fetchImpl, headers = {}) {
 }
 
 async function resolveViaTikWm(cleanUrl, fetchImpl) {
-  const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(cleanUrl)}&hd=1`;
+  const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(cleanUrl)}`;
   const res = await fetchImpl(endpoint, {
     headers: DEFAULT_HEADERS,
     signal: AbortSignal.timeout(15_000),
@@ -91,7 +91,7 @@ async function resolveViaTikWm(cleanUrl, fetchImpl) {
         .slice(0, 20)
     : [];
   const playUrl = resolveAbsoluteUrl(
-    data.hdplay || data.play || data.wmplay || '',
+    data.play || data.hdplay || data.wmplay || '',
     origin,
   );
   const coverUrl = resolveAbsoluteUrl(

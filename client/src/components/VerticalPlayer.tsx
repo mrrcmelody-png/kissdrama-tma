@@ -169,7 +169,7 @@ export function VerticalPlayer({
       const h = el.clientHeight;
       if (h > 0) {
         const nearest = Math.round(el.scrollTop / h);
-        if (Math.abs(el.scrollTop - nearest * h) <= 4 && nearest !== safeIndexRef.current) {
+        if (Math.abs(el.scrollTop - nearest * h) <= 6 && nearest !== safeIndexRef.current) {
           commitSettledScroll();
           return;
         }
@@ -178,7 +178,7 @@ export function VerticalPlayer({
     scrollSettleTimerRef.current = window.setTimeout(() => {
       scrollSettleTimerRef.current = null;
       commitSettledScroll();
-    }, 40);
+    }, 32);
   }
 
   // Sync scrollTop only when index changed programmatically (never fight native momentum)

@@ -68,6 +68,9 @@ export const VideoSlide = memo(function VideoSlide({
   const lastTapRef = useRef<number>(0);
   const lastSavedSecRef = useRef<number>(0);
   const appliedInitialSeekRef = useRef<boolean>(false);
+  const isActiveRef = useRef<boolean>(isActive);
+  isActiveRef.current = isActive;
+  const primedRef = useRef<boolean>(false);
   const rangeRef = useRef<HTMLInputElement | null>(null);
   const timeTextRef = useRef<HTMLSpanElement | null>(null);
   const durationRef = useRef<number>(item.duration_sec || 60);
@@ -92,7 +95,7 @@ export const VideoSlide = memo(function VideoSlide({
       setNextPreloadReady(false);
       return;
     }
-    const timer = window.setTimeout(() => setNextPreloadReady(true), 160);
+    const timer = window.setTimeout(() => setNextPreloadReady(true), 90);
     return () => window.clearTimeout(timer);
   }, [isNext, isActive, isPhotoPost]);
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -154,6 +157,7 @@ export const VideoSlide = memo(function VideoSlide({
     setVideoError(false);
     setHasFrame(false);
     appliedInitialSeekRef.current = false;
+    primedRef.current = false;
 
     const isHls =
       item.stream_type === 'hls' || item.video_url.toLowerCase().includes('.m3u8');
@@ -252,7 +256,15 @@ export const VideoSlide = memo(function VideoSlide({
       }
     } else {
       video.muted = true;
-      video.pause();
+      if (!primedRef.current) {
+        // Force iOS WKWebView AVPlayer to pre-buffer initial keyframes while muted offscreen
+        const primePromise = video.play();
+        if (primePromise && typeof primePromise.catch === 'function') {
+          primePromise.catch(() => {});
+        }
+      } else {
+        video.pause();
+      }
       setBuffering(false);
     }
 
@@ -617,19 +629,32 @@ export const VideoSlide = memo(function VideoSlide({
               clearBuffering();
             }}
             onWaiting={() => {
+              if (!isActiveRef.current) return;
               if (!bufferingTimerRef.current) {
                 bufferingTimerRef.current = window.setTimeout(() => {
-                  setBuffering(true);
+                  if (isActiveRef.current) setBuffering(true);
                 }, 350);
               }
             }}
             onCanPlay={clearBuffering}
-            onPlaying={() => {
+            onPlaying={(e) => {
+              const vid = e.currentTarget;
+              if (!isActiveRef.current) {
+                if (!primedRef.current) {
+                  primedRef.current = true;
+                  vid.pause();
+                  if (vid.currentTime > 0) {
+                    vid.currentTime = 0;
+                  }
+                }
+                return;
+              }
               setHasFrame(true);
               clearBuffering();
               setVideoError(false);
             }}
             onTimeUpdate={(e) => {
+              if (!isActiveRef.current) return;
               const cur = e.currentTarget.currentTime;
               if (!hasFrame && cur > 0) setHasFrame(true);
               if (rangeRef.current) {
