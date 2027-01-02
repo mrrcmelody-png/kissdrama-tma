@@ -114,7 +114,7 @@ export function AdminProfileModal({
       }}
       className="fixed inset-0 z-50 overflow-y-auto bg-white text-black no-scrollbar"
     >
-      <div className="mx-auto min-h-full max-w-md bg-white pb-24">
+      <div className="mx-auto min-h-full max-w-md bg-white pb-28">
         {/* Atmospheric Cover Banner fading smoothly into white */}
         <div className="relative h-44 w-full overflow-hidden bg-neutral-200">
           <img

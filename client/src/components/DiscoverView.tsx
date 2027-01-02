@@ -273,7 +273,7 @@ export function DiscoverView({
       </div>
 
       {/* Scrollable Feed Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto pb-24 no-scrollbar">
+      <div className="min-h-0 flex-1 overflow-y-auto pb-28 no-scrollbar">
         <div className="mx-auto max-w-md">
         {/* Featured Admin Creator Banner Row (matching TikTok Search Profile row) */}
         <div className="flex items-center justify-between gap-3 px-3.5 py-3">
@@ -508,7 +508,7 @@ export function DiscoverView({
         chatCta={adminProfile?.chat_cta}
         viewerUser={viewerUser}
         lang={lang}
-        wrapperClassName="absolute inset-x-0 bottom-3 z-30"
+        wrapperClassName="absolute inset-x-0 bottom-8 z-30"
       />
     </div>
   );

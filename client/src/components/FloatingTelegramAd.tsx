@@ -24,7 +24,7 @@ export function FloatingTelegramAd({
   chatCta,
   viewerUser,
   lang,
-  wrapperClassName = 'fixed inset-x-0 bottom-4 z-50 safe-bottom',
+  wrapperClassName = 'fixed inset-x-0 bottom-12 z-50 safe-bottom',
 }: FloatingTelegramAdProps) {
   const [isTyping, setIsTyping] = useState(false);
 
