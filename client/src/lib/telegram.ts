@@ -78,6 +78,7 @@ export function initTelegramWebApp(): {
     tg.setBottomBarColor?.('#000000');
 
     const syncSafeAreas = () => {
+      tg.disableVerticalSwipes?.();
       const topInset =
         (tg.safeAreaInset?.top || 0) + (tg.contentSafeAreaInset?.top || 0);
       const bottomInset =

@@ -69,6 +69,9 @@ export function VerticalPlayer({
   const scrollSourceRef = useRef<boolean>(false);
   const hasMountedRef = useRef<boolean>(false);
   const safeIndexRef = useRef<number>(0);
+  const touchStartYRef = useRef<number | null>(null);
+  const touchStartXRef = useRef<number>(0);
+  const touchStartScrollTopRef = useRef<number>(0);
 
   const visibleFeed =
     feedMode === 'following'
@@ -181,6 +184,38 @@ export function VerticalPlayer({
     }, 32);
   }
 
+  function handleScrollerTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (drawerOpen || commentsEpisodeId !== null) return;
+    const el = scrollerRef.current;
+    if (!el || e.touches.length !== 1) return;
+    touchStartYRef.current = e.touches[0].clientY;
+    touchStartXRef.current = e.touches[0].clientX;
+    touchStartScrollTopRef.current = el.scrollTop;
+  }
+
+  function handleScrollerTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+    const startY = touchStartYRef.current;
+    touchStartYRef.current = null;
+    if (startY === null || drawerOpen || commentsEpisodeId !== null) return;
+    const el = scrollerRef.current;
+    if (!el || visibleFeed.length <= 1 || e.changedTouches.length === 0) return;
+
+    const dy = e.changedTouches[0].clientY - startY;
+    const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+    const isVerticalDrag = Math.abs(dy) >= 48 && Math.abs(dy) > Math.abs(dx) * 1.2;
+    const stuckAtBoundary = Math.abs(el.scrollTop - touchStartScrollTopRef.current) <= 4;
+    if (!isVerticalDrag || !stuckAtBoundary) return;
+
+    // Wrap smoothly if user pulls DOWN at the very top (index 0) or UP at the bottom
+    if (dy > 48 && safeIndexRef.current === 0) {
+      triggerHaptic('light');
+      onChangeIndex(visibleFeed.length - 1);
+    } else if (dy < -48 && safeIndexRef.current >= visibleFeed.length - 1) {
+      triggerHaptic('light');
+      onChangeIndex(0);
+    }
+  }
+
   // Sync scrollTop only when index changed programmatically (never fight native momentum)
   useLayoutEffect(() => {
     const el = scrollerRef.current;
@@ -193,15 +228,17 @@ export function VerticalPlayer({
     const h = el.clientHeight || window.innerHeight;
     const targetTop = safeIndex * h;
     if (Math.abs(el.scrollTop - targetTop) > 2) {
+      const isAdjacentHop = Math.abs(el.scrollTop - targetTop) <= h * 1.5;
       el.scrollTo({
         top: targetTop,
-        behavior: hasMountedRef.current ? 'smooth' : 'auto',
+        behavior: hasMountedRef.current && isAdjacentHop ? 'smooth' : 'auto',
       });
     }
     hasMountedRef.current = true;
   }, [safeIndex, visibleFeed.length]);
 
   // Re-lock active slide position if WebView height changes (e.g. Telegram expand/fullscreen)
+  const hasCurrentItem = Boolean(currentItem);
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -215,7 +252,7 @@ export function VerticalPlayer({
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [hasCurrentItem]);
 
   // Pre-warm upcoming thumbnails, posters, comments, and next MP4 header chunk when settled
   useEffect(() => {
@@ -381,6 +418,8 @@ export function VerticalPlayer({
         <div
           ref={scrollerRef}
           onScroll={handleScroll}
+          onTouchStart={handleScrollerTouchStart}
+          onTouchEnd={handleScrollerTouchEnd}
           className="h-full w-full snap-y snap-mandatory overflow-y-auto bg-black no-scrollbar"
           style={{
             overscrollBehaviorY: 'contain',

@@ -71,9 +71,10 @@ import {
   triggerHaptic,
 } from './lib/telegram';
 import {
+  buildSessionFeed,
   getWatchedEpisodeIds,
   markEpisodeWatched,
-  prioritizeUnwatchedItems,
+  mergeFreshFeedPreservingCurrent,
   syncWatchedEpisodeIds,
 } from './lib/watched';
 import type {
@@ -100,18 +101,32 @@ export function App() {
   const [authReady, setAuthReady] = useState(false);
 
   const bootWatchedRef = useRef<Set<number>>(getWatchedEpisodeIds());
-  const [feed, setFeed] = useState<FeedItem[]>(() => {
+  const sessionWeightsRef = useRef<Map<number, number>>(new Map());
+  const [initialBoot] = useState<{
+    feed: FeedItem[];
+    initialIndex: number;
+  }>(() => {
     const cached = readCachedJson<FeedItem[]>(FEED_CACHE_KEY, []);
     const target = getLaunchTarget();
-    return target.dramaId
-      ? cached
-      : prioritizeUnwatchedItems(cached, bootWatchedRef.current);
+    if (target.dramaId || cached.length === 0) {
+      return { feed: cached, initialIndex: 0 };
+    }
+    return buildSessionFeed(
+      cached,
+      bootWatchedRef.current,
+      sessionWeightsRef.current,
+    );
   });
-  const [activeIndex, setActiveIndex] = useState(0);
-  const activeIndexRef = useRef(0);
+  const [feed, setFeed] = useState<FeedItem[]>(initialBoot.feed);
+  const [activeIndex, setActiveIndex] = useState(initialBoot.initialIndex);
+  const activeIndexRef = useRef(initialBoot.initialIndex);
   useEffect(() => {
     activeIndexRef.current = activeIndex;
   }, [activeIndex]);
+  const feedRef = useRef<FeedItem[]>(initialBoot.feed);
+  useEffect(() => {
+    feedRef.current = feed;
+  }, [feed]);
   const [feedLoading, setFeedLoading] = useState(() => feed.length === 0);
   const [resumeTimeSec, setResumeTimeSec] = useState(0);
   const [autoPlayNext, setAutoPlayNext] = useState(true);
@@ -229,16 +244,39 @@ export function App() {
 
     getShotsFeed(linkDramaId)
       .then((res) => {
-        const ordered = linkDramaId
-          ? res.feed
-          : prioritizeUnwatchedItems(res.feed, bootWatchedRef.current);
-        setFeed(ordered);
-        writeCachedJson(FEED_CACHE_KEY, ordered.slice(0, 24));
-        if (linkDramaId && linkEpNum) {
-          const idx = ordered.findIndex(
-            (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
+        if (linkDramaId) {
+          setFeed(res.feed);
+          writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+          if (linkEpNum) {
+            const idx = res.feed.findIndex(
+              (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
+            );
+            if (idx >= 0) setActiveIndex(idx);
+          }
+          return;
+        }
+
+        if (feedRef.current.length === 0) {
+          const built = buildSessionFeed(
+            res.feed,
+            bootWatchedRef.current,
+            sessionWeightsRef.current,
           );
-          if (idx >= 0) setActiveIndex(idx);
+          setFeed(built.feed);
+          setActiveIndex(built.initialIndex);
+          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 24));
+        } else {
+          const synced = mergeFreshFeedPreservingCurrent(
+            feedRef.current,
+            res.feed,
+            activeIndexRef.current,
+            sessionWeightsRef.current,
+          );
+          setFeed(synced.feed);
+          if (synced.activeIndex !== activeIndexRef.current) {
+            setActiveIndex(synced.activeIndex);
+          }
+          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
         }
       })
       .catch((err) => console.error('Feed error:', err))
@@ -269,28 +307,39 @@ export function App() {
           bootWatchedRef.current.add(id);
         }
 
-        const ordered = linkDramaId
-          ? res.feed
-          : prioritizeUnwatchedItems(res.feed, bootWatchedRef.current);
-
-        setFeed((prev) => {
-          if (ordered.length === 0) return [];
-          // If the user already swiped mid-session, keep current video order while pruning deleted items
-          if (!linkDramaId && activeIndexRef.current > 0 && prev.length > 0) {
-            const freshById = new Map(ordered.map((item) => [item.id, item]));
-            const synced = prev
-              .filter((item) => freshById.has(item.id))
-              .map((item) => freshById.get(item.id)!);
-            return synced.length > 0 ? synced : ordered;
+        if (linkDramaId) {
+          setFeed(res.feed);
+          writeCachedJson(FEED_CACHE_KEY, res.feed.slice(0, 24));
+          if (linkEpNum) {
+            const idx = res.feed.findIndex(
+              (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
+            );
+            if (idx >= 0) setActiveIndex(idx);
           }
-          return ordered;
-        });
-        writeCachedJson(FEED_CACHE_KEY, ordered.slice(0, 24));
-        if (linkDramaId && linkEpNum) {
-          const idx = ordered.findIndex(
-            (f) => f.drama_id === linkDramaId && f.episode_number === linkEpNum,
+          return;
+        }
+
+        if (feedRef.current.length === 0) {
+          const built = buildSessionFeed(
+            res.feed,
+            bootWatchedRef.current,
+            sessionWeightsRef.current,
           );
-          if (idx >= 0) setActiveIndex(idx);
+          setFeed(built.feed);
+          setActiveIndex(built.initialIndex);
+          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 24));
+        } else {
+          const synced = mergeFreshFeedPreservingCurrent(
+            feedRef.current,
+            res.feed,
+            activeIndexRef.current,
+            sessionWeightsRef.current,
+          );
+          setFeed(synced.feed);
+          if (synced.activeIndex !== activeIndexRef.current) {
+            setActiveIndex(synced.activeIndex);
+          }
+          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
         }
       })
       .catch((err) => console.error('Feed error:', err))
@@ -307,11 +356,27 @@ export function App() {
       .catch(() => {});
     getShotsFeed()
       .then((res) => {
-        const ordered = prioritizeUnwatchedItems(res.feed, bootWatchedRef.current);
-        setFeed(ordered);
-        writeCachedJson(FEED_CACHE_KEY, ordered.slice(0, 24));
-        if (activeIndexRef.current >= ordered.length) {
-          setActiveIndex(Math.max(0, ordered.length - 1));
+        if (feedRef.current.length === 0) {
+          const built = buildSessionFeed(
+            res.feed,
+            bootWatchedRef.current,
+            sessionWeightsRef.current,
+          );
+          setFeed(built.feed);
+          setActiveIndex(built.initialIndex);
+          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 24));
+        } else {
+          const synced = mergeFreshFeedPreservingCurrent(
+            feedRef.current,
+            res.feed,
+            activeIndexRef.current,
+            sessionWeightsRef.current,
+          );
+          setFeed(synced.feed);
+          if (synced.activeIndex !== activeIndexRef.current) {
+            setActiveIndex(synced.activeIndex);
+          }
+          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
         }
       })
       .catch(() => {});
