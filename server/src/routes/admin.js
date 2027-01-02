@@ -688,12 +688,34 @@ export function createAdminRouter(db, config, store = null) {
     const discoverTab = String(body.discover_tab || '').trim().slice(0, 30);
     const searchTag = String(body.search_tag || '').trim().slice(0, 120);
 
+    const rawUrlMatches =
+      rawInput.match(
+        /(?:https?:\/\/[^\s<>"']+|(?:www\.|m\.|vt\.|vm\.)?tiktok\.com\/[^\s<>"']+)/gi,
+      ) || [];
     const extractedUrls = Array.from(
-      new Set(rawInput.match(/https?:\/\/[^\s<>"']+/gi) || []),
+      new Set(
+        rawUrlMatches.map((u) =>
+          /^https?:\/\//i.test(u) ? u : `https://${u}`,
+        ),
+      ),
     ).slice(0, 20);
 
     const importedMediaItems = [];
     let failedCount = 0;
+
+    async function runChunked(items, worker) {
+      for (let i = 0; i < items.length; i += 3) {
+        const chunk = items.slice(i, i + 3);
+        const results = await Promise.allSettled(chunk.map((item) => worker(item)));
+        for (const resItem of results) {
+          if (resItem.status === 'fulfilled' && resItem.value) {
+            importedMediaItems.push(resItem.value);
+          } else {
+            failedCount += 1;
+          }
+        }
+      }
+    }
 
     try {
       const singleCollectionTarget =
@@ -704,27 +726,20 @@ export function createAdminRouter(db, config, store = null) {
             : null;
 
       if (singleCollectionTarget) {
-        const resolvedList = await resolveTikTokCollection(rawInput, {
-          count,
-          allowPlainKeyword: true,
-        });
-        for (const item of resolvedList) {
-          try {
-            const mirrored = await mirrorResolvedTikTokMedia(item, config.r2);
-            importedMediaItems.push(mirrored);
-          } catch {
-            failedCount += 1;
-          }
-        }
+        const resolvedList = await resolveTikTokCollection(
+          extractedUrls[0] || rawInput,
+          {
+            count,
+            allowPlainKeyword: true,
+          },
+        );
+        await runChunked(resolvedList, (item) =>
+          mirrorResolvedTikTokMedia(item, config.r2),
+        );
       } else if (extractedUrls.length > 0) {
-        for (const url of extractedUrls.slice(0, count)) {
-          try {
-            const imported = await resolveAndImportWebMedia(url, config.r2);
-            importedMediaItems.push(imported);
-          } catch {
-            failedCount += 1;
-          }
-        }
+        await runChunked(extractedUrls.slice(0, count), (url) =>
+          resolveAndImportWebMedia(url, config.r2),
+        );
       }
     } catch (err) {
       return res.status(502).json({

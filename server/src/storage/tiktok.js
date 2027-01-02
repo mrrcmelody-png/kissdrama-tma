@@ -15,11 +15,18 @@ const DEFAULT_HEADERS = {
  * Extract and validate a public TikTok HTTPS URL from free text.
  */
 export function extractTikTokUrl(rawInput) {
-  const match = String(rawInput || '').match(/https?:\/\/[^\s<>"']+/i);
+  const raw = String(rawInput || '');
+  const match = raw.match(
+    /(?:https?:\/\/)?(?:www\.|vt\.|vm\.|m\.)?tiktok\.com\/[^\s<>"']+/i,
+  );
   if (!match) return null;
 
+  const candidate = /^https?:\/\//i.test(match[0])
+    ? match[0]
+    : `https://${match[0]}`;
+
   try {
-    const parsed = new URL(match[0]);
+    const parsed = new URL(candidate);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
     const host = parsed.hostname.toLowerCase();
     if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) {
@@ -124,10 +131,15 @@ export function parseTikTokCollectionTarget(rawInput, { allowPlainKeyword = fals
   const trimmed = String(rawInput || '').trim();
   if (!trimmed) return null;
 
-  const urlMatch = trimmed.match(/https?:\/\/[^\s<>"']+/i);
+  const urlMatch = trimmed.match(
+    /(?:https?:\/\/|(?:www\.|m\.|vt\.|vm\.)?tiktok\.com\/)[^\s<>"']+/i,
+  );
   if (urlMatch) {
     try {
-      const parsed = new URL(urlMatch[0]);
+      const candidate = /^https?:\/\//i.test(urlMatch[0])
+        ? urlMatch[0]
+        : `https://${urlMatch[0]}`;
+      const parsed = new URL(candidate);
       const host = parsed.hostname.toLowerCase();
       if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) return null;
 
@@ -205,6 +217,11 @@ export async function resolveTikTokCollection(
     signal: AbortSignal.timeout(20_000),
   });
   if (!res.ok) {
+    if (res.status === 403) {
+      throw new Error(
+        'TikTok Search ត្រូវបាន Cloudflare បិទមិនឲ្យទាញដោយផ្ទាល់ពី Server (403)។ សូមចុច «🔖 វិធី Copy Link ទាំងអស់ពី TikTok Search» ដើម្បីទាញ Link ចូលម្ដង 10-20 ឈុត!',
+      );
+    }
     throw new Error(`TikTok collection HTTP ${res.status}`);
   }
   const json = await res.json();

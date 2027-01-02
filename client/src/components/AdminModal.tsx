@@ -114,6 +114,7 @@ export function AdminModal({
   const [epThumbUrl, setEpThumbUrl] = useState('');
   const [tiktokLinkInput, setTiktokLinkInput] = useState('');
   const [batchCount, setBatchCount] = useState(10);
+  const [showBookmarkHelper, setShowBookmarkHelper] = useState(false);
   const [importingTikTok, setImportingTikTok] = useState(false);
   const [epPostKind, setEpPostKind] = useState<'video' | 'photo'>('video');
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
@@ -247,12 +248,21 @@ export function AdminModal({
     }
   }
 
+  const TIKTOK_COLLECTOR_BOOKMARKLET =
+    "javascript:(()=>{const u=[...new Set([...document.querySelectorAll('a[href*=\"/video/\"],a[href*=\"/photo/\"]')].map(a=>a.href.split('?')[0]).filter(Boolean))];if(!u.length){alert('មិនទាន់ឃើញ Video Link ទេ! សូម Scroll ចុះក្រោមលើ TikTok បន្តិចសិន');return;}const t=u.join('\\n');if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(()=>alert('✅ បាន Copy '+u.length+' TikTok Links! ឥឡូវត្រឡប់មកបិទភ្ជាប់ចូល Admin Studio')).catch(()=>prompt('Copy Links ('+u.length+'):',t));}else{prompt('Copy Links ('+u.length+'):',t);}})()";
+
   function isBatchCollectionInput(raw: string): boolean {
-    const urls = raw.match(/https?:\/\/[^\s<>"']+/gi) || [];
+    const urls =
+      raw.match(
+        /(?:https?:\/\/[^\s<>"']+|(?:www\.|m\.|vt\.|vm\.)?tiktok\.com\/[^\s<>"']+)/gi,
+      ) || [];
     const firstUrl = urls[0];
     if (urls.length === 0 || urls.length > 1 || !firstUrl) return true;
+    const normalizedFirst = /^https?:\/\//i.test(firstUrl)
+      ? firstUrl
+      : `https://${firstUrl}`;
     try {
-      const parsed = new URL(firstUrl);
+      const parsed = new URL(normalizedFirst);
       const host = parsed.hostname.toLowerCase();
       const path = parsed.pathname.replace(/\/+$/, '');
       if (host !== 'tiktok.com' && host !== 'www.tiktok.com' && host !== 'm.tiktok.com') {
@@ -326,9 +336,10 @@ export function AdminModal({
       );
       onChanged();
     } catch (err) {
-      setMessage(
-        err instanceof Error ? err.message : 'មិនអាចទាញផុសរួមពី Link នេះបានទេ',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'មិនអាចទាញផុសរួមពី Link នេះបានទេ';
+      if (msg.includes('403')) setShowBookmarkHelper(true);
+      setMessage(msg);
     } finally {
       setImportingTikTok(false);
       setBusy(false);
@@ -1789,6 +1800,49 @@ export function AdminModal({
                       />
                       <span>📢 លោត Floating AD (Telegram ឆាតលើវីដេអូ/រូបភាព)</span>
                     </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowBookmarkHelper((v) => !v)}
+                      className="text-[11px] font-bold text-[#25F4EE] underline-offset-2 hover:underline"
+                    >
+                      🔖 វិធី Copy Link ទាំងអស់ពី TikTok Search (ដំណើរការ ១០០%)
+                    </button>
+                    {showBookmarkHelper && (
+                      <div className="space-y-1.5 rounded-xl border border-white/15 bg-black/80 p-2.5 text-[11px] text-white/85">
+                        <p className="font-bold text-white">
+                          របៀបទាញ 10-20 វីដេអូពីផ្ទាំង TikTok Search លើ Chrome:
+                        </p>
+                        <p>
+                          ១. ចុចប៊ូតុងខាងក្រោមដើម្បី Copy កូដ Bookmarklet ហើយរក្សាទុកជា Bookmark លើ Chrome។
+                        </p>
+                        <p>
+                          ២. បើកផ្ទាំង TikTok Search ឬ Profile រួចចុច Bookmark នោះ → វានឹង Copy Link វីដេអូទាំងអស់អូតូ។
+                        </p>
+                        <p>
+                          ៣. មកបិទភ្ជាប់ (Paste) ចូលប្រអប់ខាងលើ ហើយចុច <b>⚡ ផុសរួម</b> ជាការស្រេច!
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(TIKTOK_COLLECTOR_BOOKMARKLET);
+                              setMessage('✅ បាន Copy កូដ Bookmarklet! យកទៅដាក់ក្នុង URL របស់ Chrome Bookmark រួចចុចលើទំព័រ TikTok Search។');
+                            } catch {
+                              setMessage('សូម Copy កូដដោយដៃពីប្រអប់ខាងក្រោម៖');
+                            }
+                          }}
+                          className="w-full rounded-lg bg-[#25F4EE] py-1.5 text-[11px] font-black text-black active:scale-95"
+                        >
+                          📋 Copy កូដ Bookmarklet (ទាញ Link រួមពី Chrome)
+                        </button>
+                        <input
+                          readOnly
+                          onFocus={(e) => e.currentTarget.select()}
+                          value={TIKTOK_COLLECTOR_BOOKMARKLET}
+                          className="w-full rounded-lg border border-white/15 bg-black px-2 py-1 font-mono text-[10px] text-white/75 outline-none"
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Video vs Photo Carousel switcher */}
