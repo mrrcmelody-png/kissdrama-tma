@@ -21,6 +21,7 @@ interface VideoSlideProps {
   item: FeedItem;
   lang: Lang;
   isActive: boolean;
+  isNext?: boolean;
   shouldLoad: boolean;
   isAdmin?: boolean;
   playbackRate: number;
@@ -42,6 +43,7 @@ export const VideoSlide = memo(function VideoSlide({
   item,
   lang,
   isActive,
+  isNext = false,
   shouldLoad,
   playbackRate,
   autoPlayNext,
@@ -77,11 +79,22 @@ export const VideoSlide = memo(function VideoSlide({
   const [duration, setDuration] = useState(item.duration_sec || 60);
   const [centerFlash, setCenterFlash] = useState<'play' | 'pause' | null>(null);
   const [hearts, setHearts] = useState<Array<{ id: number; x: number; y: number }>>([]);
+  const [nextPreloadReady, setNextPreloadReady] = useState(false);
 
   // TikTok Photo Mode horizontal carousel state
   const photos = item.photo_urls && item.photo_urls.length > 0 ? item.photo_urls : [];
   const isPhotoPost = photos.length > 0 || item.stream_type === 'photo';
   const bgAudioUrl = isPhotoPost ? (item.audio_url || '').trim() : '';
+  const shouldMountVideo = !isPhotoPost && (isActive || (isNext && nextPreloadReady));
+
+  useEffect(() => {
+    if (!isNext || isActive || isPhotoPost) {
+      setNextPreloadReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setNextPreloadReady(true), 160);
+    return () => window.clearTimeout(timer);
+  }, [isNext, isActive, isPhotoPost]);
   const [photoIndex, setPhotoIndex] = useState(0);
   const photoStageRef = useRef<HTMLDivElement | null>(null);
   const photoTrackRef = useRef<HTMLDivElement | null>(null);
@@ -129,7 +142,7 @@ export const VideoSlide = memo(function VideoSlide({
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!isActive || isPhotoPost || !video) {
+    if (!shouldMountVideo || !video) {
       setPaused(false);
       setBuffering(false);
       setHasFrame(false);
@@ -138,12 +151,9 @@ export const VideoSlide = memo(function VideoSlide({
     }
 
     let cancelled = false;
-    let removeUnlockListener: (() => void) | null = null;
     setVideoError(false);
     setHasFrame(false);
-    setPaused(false);
     appliedInitialSeekRef.current = false;
-    video.playbackRate = playbackRate;
 
     const isHls =
       item.stream_type === 'hls' || item.video_url.toLowerCase().includes('.m3u8');
@@ -152,37 +162,6 @@ export const VideoSlide = memo(function VideoSlide({
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
-
-    const startPlayback = () => {
-      const v = videoRef.current;
-      if (!v || cancelled) return;
-      v.muted = false;
-      const playPromise = v.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          v.muted = true;
-          v.play().catch(() => setPaused(true));
-
-          const unlockAudio = () => {
-            if (videoRef.current) {
-              videoRef.current.muted = false;
-              videoRef.current.play().catch(() => {});
-            }
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('keydown', unlockAudio);
-          };
-          window.addEventListener('pointerdown', unlockAudio, { once: true });
-          window.addEventListener('touchstart', unlockAudio, { once: true });
-          window.addEventListener('keydown', unlockAudio, { once: true });
-          removeUnlockListener = () => {
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('keydown', unlockAudio);
-          };
-        });
-      }
-    };
 
     if (isHls) {
       import('hls.js')
@@ -206,10 +185,8 @@ export const VideoSlide = memo(function VideoSlide({
                 setVideoError(true);
               }
             });
-            startPlayback();
           } else {
             videoRef.current.src = item.video_url;
-            startPlayback();
           }
         })
         .catch(() => {
@@ -217,12 +194,10 @@ export const VideoSlide = memo(function VideoSlide({
         });
     } else {
       video.src = item.video_url;
-      startPlayback();
     }
 
     return () => {
       cancelled = true;
-      removeUnlockListener?.();
       if (bufferingTimerRef.current) {
         window.clearTimeout(bufferingTimerRef.current);
         bufferingTimerRef.current = null;
@@ -237,7 +212,55 @@ export const VideoSlide = memo(function VideoSlide({
         video.load();
       }
     };
-  }, [isActive, item.video_url, item.stream_type, isPhotoPost]);
+  }, [shouldMountVideo, item.video_url, item.stream_type]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!shouldMountVideo || !video) return;
+
+    let cancelled = false;
+    let removeUnlockListener: (() => void) | null = null;
+    video.playbackRate = playbackRate;
+
+    if (isActive) {
+      video.muted = false;
+      setPaused(false);
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          video.muted = true;
+          video.play().catch(() => setPaused(true));
+
+          const unlockAudio = () => {
+            if (!cancelled && videoRef.current) {
+              videoRef.current.muted = false;
+              videoRef.current.play().catch(() => {});
+            }
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+          };
+          window.addEventListener('pointerdown', unlockAudio, { once: true });
+          window.addEventListener('touchstart', unlockAudio, { once: true });
+          window.addEventListener('keydown', unlockAudio, { once: true });
+          removeUnlockListener = () => {
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('touchstart', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+          };
+        });
+      }
+    } else {
+      video.muted = true;
+      video.pause();
+      setBuffering(false);
+    }
+
+    return () => {
+      cancelled = true;
+      removeUnlockListener?.();
+    };
+  }, [isActive, shouldMountVideo]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -564,11 +587,12 @@ export const VideoSlide = memo(function VideoSlide({
             />
           )}
 
-          {/* Only mount live <video> on the single active slide (zero decoder contention on low-end phones) */}
-          {isActive && (
+          {/* Keep <video> pre-buffered for active + next slide only (max 2 lightweight decoders, 0ms start) */}
+          {shouldMountVideo && (
             <video
               ref={videoRef}
               playsInline
+              muted={!isActive}
               preload="auto"
               poster={item.thumbnail_url || item.drama_poster_url}
               loop={!autoPlayNext}

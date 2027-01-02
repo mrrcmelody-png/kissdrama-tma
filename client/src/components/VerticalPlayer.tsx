@@ -162,11 +162,23 @@ export function VerticalPlayer({
   function handleScroll() {
     if (scrollSettleTimerRef.current !== null) {
       window.clearTimeout(scrollSettleTimerRef.current);
+      scrollSettleTimerRef.current = null;
+    }
+    const el = scrollerRef.current;
+    if (el) {
+      const h = el.clientHeight;
+      if (h > 0) {
+        const nearest = Math.round(el.scrollTop / h);
+        if (Math.abs(el.scrollTop - nearest * h) <= 4 && nearest !== safeIndexRef.current) {
+          commitSettledScroll();
+          return;
+        }
+      }
     }
     scrollSettleTimerRef.current = window.setTimeout(() => {
       scrollSettleTimerRef.current = null;
       commitSettledScroll();
-    }, 95);
+    }, 40);
   }
 
   // Sync scrollTop only when index changed programmatically (never fight native momentum)
@@ -378,6 +390,7 @@ export function VerticalPlayer({
         >
           {visibleFeed.map((item, idx) => {
             const isActive = idx === safeIndex;
+            const isNext = idx === safeIndex + 1;
             const shouldRenderSlide = Math.abs(idx - safeIndex) <= 2;
             const showPreview = !shouldRenderSlide && Math.abs(idx - safeIndex) <= 4;
             const previewSrc =
@@ -394,6 +407,7 @@ export function VerticalPlayer({
                     item={item}
                     lang={lang}
                     isActive={isActive}
+                    isNext={isNext}
                     shouldLoad={shouldRenderSlide}
                     isAdmin={isAdmin}
                     playbackRate={PLAYBACK_SPEEDS[speedIdx]}
