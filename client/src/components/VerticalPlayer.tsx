@@ -226,8 +226,8 @@ export function VerticalPlayer({
       return;
     }
     const clamped = Math.min(68, offsetPx);
-    pill.style.opacity = String(Math.min(1, clamped / 42));
-    pill.style.transform = `translate3d(-50%, ${Math.round(clamped * 0.65)}px, 0) scale(${clamped >= 44 ? 1 : 0.92})`;
+    pill.style.opacity = String(Math.min(1, clamped / 40));
+    pill.style.transform = `translate3d(-50%, ${Math.round(clamped * 0.28)}px, 0) scale(${clamped >= 44 ? 1 : 0.92})`;
   }
 
   function handleScrollerTouchStart(e: React.TouchEvent<HTMLDivElement>) {
@@ -492,16 +492,17 @@ export function VerticalPlayer({
         </button>
       </div>
 
-      {/* Pull-to-Refresh indicator (shown when dragging down on Video #1 or tapping Refresh) */}
+      {/* Pull-to-Refresh indicator positioned cleanly below Telegram Fullscreen/safe-top bar */}
       <div
         ref={pullPillRef}
         style={{
+          top: 'calc(3rem + var(--app-safe-top, env(safe-area-inset-top, 0px)))',
           opacity: refreshingTop ? 1 : 0,
           transform: refreshingTop
-            ? 'translate3d(-50%, 34px, 0) scale(1)'
-            : 'translate3d(-50%, -24px, 0) scale(0.85)',
+            ? 'translate3d(-50%, 8px, 0) scale(1)'
+            : 'translate3d(-50%, -8px, 0) scale(0.85)',
         }}
-        className="pointer-events-none absolute top-12 left-1/2 z-40 flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-[11px] font-bold text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md transition-[opacity,transform] duration-200"
+        className="pointer-events-none absolute left-1/2 z-40 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-black/80 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-lg ring-1 ring-white/20 backdrop-blur-md transition-[opacity,transform] duration-200"
       >
         <RefreshCw className={`h-3.5 w-3.5 ${refreshingTop ? 'animate-spin text-[#25F4EE]' : ''}`} />
         <span>
