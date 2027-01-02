@@ -6,6 +6,7 @@ import {
   adminCreateDrama,
   adminDeleteDrama,
   adminDeleteEpisode,
+  adminImportTikTok,
   adminUpdateEpisodeFlags,
   adminUpdateProfile,
   getAdminStatus,
@@ -99,6 +100,8 @@ export function AdminModal({
   const [epCaption, setEpCaption] = useState('');
   const [epVideoUrl, setEpVideoUrl] = useState('');
   const [epThumbUrl, setEpThumbUrl] = useState('');
+  const [tiktokLinkInput, setTiktokLinkInput] = useState('');
+  const [importingTikTok, setImportingTikTok] = useState(false);
   const [epPostKind, setEpPostKind] = useState<'video' | 'photo'>('video');
   const [epPhotoUrls, setEpPhotoUrls] = useState<string[]>([]);
   const [epPhotoUrlInput, setEpPhotoUrlInput] = useState('');
@@ -222,6 +225,40 @@ export function AdminModal({
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to create drama');
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleImportTikTokUrl(rawInput?: string) {
+    const link = (rawInput ?? tiktokLinkInput).trim();
+    if (!link) return;
+    setBusy(true);
+    setImportingTikTok(true);
+    setMessage(null);
+    try {
+      const res = await adminImportTikTok(link, adminKey || undefined);
+      if (res.kind === 'photo' && res.photoUrls.length > 0) {
+        setEpPostKind('photo');
+        setEpPhotoUrls(res.photoUrls);
+      } else {
+        setEpPostKind('video');
+        setEpVideoUrl(res.videoUrl);
+        if (res.thumbnailUrl) setEpThumbUrl(res.thumbnailUrl);
+        setEpDuration(res.durationSec || 30);
+      }
+      if (res.title && !epTitleKm.trim()) {
+        setEpTitleKm(res.title);
+      }
+      setTiktokLinkInput('');
+      setMessage(
+        res.mirroredToR2
+          ? '✅ បានទាញពី TikTok និងរក្សាទុកចូល R2 រួចរាល់! ចុច «ផុសឥឡូវនេះ» បានភ្លាម។'
+          : '✅ បានទាញវីដេអូពី TikTok រួចរាល់! ចុច «ផុសឥឡូវនេះ» បានភ្លាម។',
+      );
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Failed to import TikTok link');
+    } finally {
+      setImportingTikTok(false);
       setBusy(false);
     }
   }
@@ -1236,6 +1273,29 @@ export function AdminModal({
                 )}
 
                 <form onSubmit={handleAddEpisode} className="space-y-3 rounded-2xl bg-[#16161a] p-3.5 ring-1 ring-white/10">
+                  {/* 1-Click TikTok Share Link Importer */}
+                  <div className="space-y-1.5 rounded-2xl border border-[#25F4EE]/30 bg-black/60 p-2.5">
+                    <p className="text-[11px] font-extrabold text-[#25F4EE]">
+                      🎵 ផុសលឿនដោយបិទភ្ជាប់ Link TikTok (មិនបាច់ Upload)
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={tiktokLinkInput}
+                        onChange={(e) => setTiktokLinkInput(e.target.value)}
+                        placeholder="https://vt.tiktok.com/... ឬ Link TikTok"
+                        className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[#25F4EE]"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || !tiktokLinkInput.trim()}
+                        onClick={() => handleImportTikTokUrl()}
+                        className="shrink-0 rounded-xl bg-gradient-to-r from-[#25F4EE] to-[#FE2C55] px-3 py-2 text-[11px] font-black text-black disabled:opacity-40 active:scale-95"
+                      >
+                        {importingTikTok ? 'កំពុងទាញ...' : 'ទាញវីដេអូ'}
+                      </button>
+                    </div>
+                  </div>
+
                   {/* Video vs Photo Carousel switcher */}
                   <div className="grid grid-cols-2 gap-2 rounded-2xl bg-black p-1.5">
                     <button
@@ -1292,6 +1352,18 @@ export function AdminModal({
                         placeholder="ឬបិទភ្ជាប់ Video URL (https://... .mp4 ឬ .m3u8)"
                         className="w-full rounded-xl border border-white/15 bg-black px-3.5 py-2.5 text-xs text-white outline-none focus:border-[#FE2C55]"
                       />
+                      {/https?:\/\/[^\s]*tiktok\.com/i.test(epVideoUrl) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleImportTikTokUrl(epVideoUrl)}
+                          className="w-full rounded-xl bg-[#25F4EE] py-2 text-xs font-extrabold text-black active:scale-95 disabled:opacity-50"
+                        >
+                          {importingTikTok
+                            ? 'កំពុងទាញវីដេអូពី TikTok...'
+                            : '🎵 ចុចទាញ MP4 គ្មាន Watermark ពី Link TikTok នេះ'}
+                        </button>
+                      )}
 
                       {/* Captured / Custom Video Thumbnail Preview */}
                       <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 p-2">

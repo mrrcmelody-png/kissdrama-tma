@@ -12,6 +12,7 @@ import {
   deleteR2ObjectByUrl,
   sanitizeUploadParams,
 } from '../storage/r2.js';
+import { resolveAndImportTikTokMedia } from '../storage/tiktok.js';
 
 function isSafeMediaUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -193,6 +194,21 @@ export function createAdminRouter(db, config, store = null) {
       ...signed,
       contentType: sanitized.contentType,
     });
+  });
+
+  router.post('/import-tiktok', requireAdmin, async (req, res) => {
+    const rawUrl = String(req.body?.url || '').trim();
+    if (!rawUrl) {
+      return res.status(400).json({ error: 'TikTok URL is required' });
+    }
+    try {
+      const result = await resolveAndImportTikTokMedia(rawUrl, config.r2);
+      return res.json({ ok: true, ...result });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to import TikTok link';
+      const isValidation = msg.includes('Link TikTok');
+      return res.status(isValidation ? 400 : 502).json({ error: msg });
+    }
   });
 
   router.post('/dramas', requireAdmin, (req, res) => {

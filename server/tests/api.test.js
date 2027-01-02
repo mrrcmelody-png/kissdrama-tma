@@ -22,6 +22,10 @@ import {
   sanitizeUploadParams,
   signR2Request,
 } from '../src/storage/r2.js';
+import {
+  extractTikTokUrl,
+  resolveAndImportTikTokMedia,
+} from '../src/storage/tiktok.js';
 
 const TEST_BOT_TOKEN = '123456789:TEST_BOT_TOKEN_FOR_UNIT_TESTS';
 const TEST_AUTH_SECRET = 'test-session-secret-key-32-chars!!';
@@ -756,4 +760,60 @@ test('exportCatalogSnapshot and importCatalogSnapshot preserve uploaded dramas a
   );
   freshEmptyDb.close();
   freshDb.close();
+});
+
+test('extractTikTokUrl validates TikTok domains and resolves mocked video/photo metadata', async () => {
+  assert.equal(
+    extractTikTokUrl('Check this https://vt.tiktok.com/ZS12345/ out'),
+    'https://vt.tiktok.com/ZS12345/',
+  );
+  assert.equal(extractTikTokUrl('https://127.0.0.1/admin'), null);
+  assert.equal(extractTikTokUrl('https://evil.com/tiktok.com'), null);
+
+  const mockVideoFetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          title: 'Trending Khmer Dance',
+          play: '/video/media/play/123.mp4',
+          cover: '/video/cover/123.jpg',
+          duration: 22,
+          images: [],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+
+  const videoRes = await resolveAndImportTikTokMedia(
+    'https://www.tiktok.com/@demo/video/7142393816136437018',
+    null,
+    { fetchImpl: mockVideoFetch },
+  );
+  assert.equal(videoRes.kind, 'video');
+  assert.equal(videoRes.title, 'Trending Khmer Dance');
+  assert.equal(videoRes.videoUrl, 'https://www.tikwm.com/video/media/play/123.mp4');
+  assert.equal(videoRes.thumbnailUrl, 'https://www.tikwm.com/video/cover/123.jpg');
+  assert.equal(videoRes.durationSec, 22);
+
+  const mockPhotoFetch = async () =>
+    new Response(
+      JSON.stringify({
+        code: 0,
+        data: {
+          title: 'Cute Photos',
+          cover: 'https://cdn.example.com/c.jpg',
+          images: ['https://cdn.example.com/1.jpg', 'https://cdn.example.com/2.jpg'],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+
+  const photoRes = await resolveAndImportTikTokMedia(
+    'https://vt.tiktok.com/ZS99999/',
+    null,
+    { fetchImpl: mockPhotoFetch },
+  );
+  assert.equal(photoRes.kind, 'photo');
+  assert.equal(photoRes.photoUrls.length, 2);
 });

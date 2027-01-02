@@ -2,6 +2,10 @@ import crypto from 'node:crypto';
 import { upsertUser } from '../db.js';
 import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import { putR2BinaryObject } from '../storage/r2.js';
+import {
+  extractTikTokUrl,
+  resolveAndImportTikTokMedia,
+} from '../storage/tiktok.js';
 
 const BOT_MAX_FILE_BYTES = 20 * 1024 * 1024;
 const mediaGroupBuffer = new Map();
@@ -207,6 +211,86 @@ export async function handleTelegramUpdate(
         `Welcome to LinFafa VIP8! Tap the button below to launch the Mini App.`,
       reply_markup: replyMarkup,
     });
+    return;
+  }
+
+  // Handle Admin pasting a TikTok link directly into Bot chat
+  const tiktokLink = msg.text ? extractTikTokUrl(msg.text) : null;
+  if (tiktokLink && db && msg.chat?.type === 'private') {
+    const senderId = String(from?.id || '');
+    const adminIds = Array.isArray(config?.adminTelegramIds)
+      ? config.adminTelegramIds
+      : [];
+    if (!adminIds.includes(senderId)) return;
+
+    try {
+      const imported = await resolveAndImportTikTokMedia(tiktokLink, config?.r2);
+      if (imported.kind === 'photo' && imported.photoUrls.length > 0) {
+        await publishPhotoPostFromBot({
+          db,
+          store,
+          config,
+          botToken,
+          webAppUrl,
+          chatId,
+          captionText: imported.title || '',
+          photoUrls: imported.photoUrls,
+        });
+        return;
+      }
+
+      const { title, caption } = splitBotCaption(imported.title, 'វីដេអូ TikTok');
+      const thumbUrl = imported.thumbnailUrl || '/posters/admin-avatar.jpg';
+      const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, thumbUrl);
+      db.exec('BEGIN');
+      try {
+        db.prepare(`
+          INSERT INTO episodes (
+            drama_id, episode_number, title_en, title_km,
+            caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_on_discover, show_ep_label,
+            thumbnail_url, duration_sec
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', '[]', 1, 1, 0, ?, ?)
+        `).run(
+          drama.id,
+          nextEpisodeNumber,
+          title,
+          title,
+          caption,
+          caption,
+          imported.videoUrl,
+          thumbUrl,
+          imported.durationSec,
+        );
+        db.prepare(
+          'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
+        ).run(drama.id, drama.id);
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+
+      syncAfterBotWrite(db, store, config);
+      const launchUrl = webAppUrl?.startsWith('https://')
+        ? `${webAppUrl.replace(/\/+$/, '')}/?drama=${drama.id}&ep=${nextEpisodeNumber}`
+        : null;
+      await callTelegramApi(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `✅ បានទាញវីដេអូពី TikTok និងផុសរួចរាល់!\n📌 ${title} (${imported.durationSec}s)`,
+        reply_markup: launchUrl
+          ? {
+              inline_keyboard: [
+                [{ text: '▶️ បើកមើលក្នុង App', web_app: { url: launchUrl } }],
+              ],
+            }
+          : undefined,
+      });
+    } catch (err) {
+      await callTelegramApi(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: `⚠️ មិនអាចទាញ Link TikTok នេះបានទេ: ${err.message}`,
+      }).catch(() => {});
+    }
     return;
   }
 

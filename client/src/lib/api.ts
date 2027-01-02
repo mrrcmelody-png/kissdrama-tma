@@ -357,6 +357,23 @@ export function adminClearCatalog(adminKey?: string) {
   });
 }
 
+export function adminImportTikTok(url: string, adminKey?: string) {
+  return apiFetch<{
+    ok: boolean;
+    kind: 'video' | 'photo';
+    title: string;
+    videoUrl: string;
+    thumbnailUrl: string;
+    photoUrls: string[];
+    durationSec: number;
+    mirroredToR2: boolean;
+  }>('/api/admin/import-tiktok', {
+    method: 'POST',
+    headers: adminKey ? { 'X-Admin-Key': adminKey } : undefined,
+    body: JSON.stringify({ url }),
+  });
+}
+
 export function adminAddEpisode(
   dramaId: number,
   payload: {

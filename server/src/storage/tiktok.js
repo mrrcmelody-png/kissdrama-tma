@@ -1,0 +1,295 @@
+import crypto from 'node:crypto';
+import { putR2BinaryObject } from './r2.js';
+
+const MAX_VIDEO_BYTES = 80 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+
+const DEFAULT_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+  Accept: 'application/json, text/plain, */*',
+};
+
+/**
+ * Extract and validate a public TikTok HTTPS URL from free text.
+ */
+export function extractTikTokUrl(rawInput) {
+  const match = String(rawInput || '').match(/https?:\/\/[^\s<>"']+/i);
+  if (!match) return null;
+
+  try {
+    const parsed = new URL(match[0]);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'tiktok.com' && !host.endsWith('.tiktok.com')) {
+      return null;
+    }
+    parsed.protocol = 'https:';
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function resolveAbsoluteUrl(rawUrl, originBase) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  if (s.startsWith('https://') || s.startsWith('http://')) return s;
+  if (s.startsWith('//')) return `https:${s}`;
+  if (s.startsWith('/')) return `${originBase.replace(/\/+$/, '')}${s}`;
+  return '';
+}
+
+async function fetchBinaryWithLimit(url, maxBytes, fetchImpl, headers = {}) {
+  const res = await fetchImpl(url, {
+    headers: { ...DEFAULT_HEADERS, ...headers },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    throw new Error(`Media download failed: HTTP ${res.status}`);
+  }
+  const lenHeader = Number(res.headers.get('content-length') || 0);
+  if (lenHeader > maxBytes) {
+    throw new Error(`Media exceeds ${(maxBytes / (1024 * 1024)).toFixed(0)}MB limit`);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.byteLength === 0) {
+    throw new Error('Downloaded media file is empty');
+  }
+  if (buf.byteLength > maxBytes) {
+    throw new Error(`Media exceeds ${(maxBytes / (1024 * 1024)).toFixed(0)}MB limit`);
+  }
+  const contentType = String(res.headers.get('content-type') || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  return { buffer: buf, contentType };
+}
+
+async function resolveViaTikWm(cleanUrl, fetchImpl) {
+  const endpoint = `https://www.tikwm.com/api/?url=${encodeURIComponent(cleanUrl)}&hd=1`;
+  const res = await fetchImpl(endpoint, {
+    headers: DEFAULT_HEADERS,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`TikTok resolver HTTP ${res.status}`);
+  }
+  const json = await res.json();
+  if (!json || json.code !== 0 || !json.data) {
+    throw new Error(json?.msg || 'TikTok video could not be parsed');
+  }
+
+  const data = json.data;
+  const origin = 'https://www.tikwm.com';
+  const images = Array.isArray(data.images)
+    ? data.images
+        .map((u) => resolveAbsoluteUrl(u, origin))
+        .filter(Boolean)
+        .slice(0, 20)
+    : [];
+  const playUrl = resolveAbsoluteUrl(
+    data.hdplay || data.play || data.wmplay || '',
+    origin,
+  );
+  const coverUrl = resolveAbsoluteUrl(
+    data.origin_cover || data.cover || '',
+    origin,
+  );
+  const title = String(data.title || '').trim().slice(0, 220);
+  const durationSec = Math.max(5, Math.round(Number(data.duration) || 30));
+
+  if (images.length === 0 && !playUrl) {
+    throw new Error('No playable TikTok video or photo found');
+  }
+
+  return {
+    kind: images.length > 0 ? 'photo' : 'video',
+    title,
+    playUrl,
+    coverUrl,
+    images,
+    durationSec,
+    referer: 'https://www.tikwm.com/',
+  };
+}
+
+async function resolveViaTikTokHtml(cleanUrl, fetchImpl) {
+  const res = await fetchImpl(cleanUrl, {
+    headers: {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml',
+    },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(`TikTok page HTTP ${res.status}`);
+  }
+  const html = await res.text();
+  const match = html.match(
+    /<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/i,
+  );
+  if (!match) {
+    throw new Error('Could not extract TikTok metadata');
+  }
+  const parsed = JSON.parse(match[1]);
+  const item =
+    parsed?.__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct;
+  if (!item) {
+    throw new Error('TikTok post is unavailable or private');
+  }
+
+  const images = Array.isArray(item.imagePost?.images)
+    ? item.imagePost.images
+        .map((img) => img?.imageURL?.urlList?.[0] || '')
+        .filter((u) => typeof u === 'string' && u.startsWith('http'))
+        .slice(0, 20)
+    : [];
+  const playUrl = String(
+    item.video?.playAddr || item.video?.downloadAddr || '',
+  ).trim();
+  const coverUrl = String(
+    item.video?.originCover || item.video?.cover || '',
+  ).trim();
+  const title = String(item.desc || '').trim().slice(0, 220);
+  const durationSec = Math.max(5, Math.round(Number(item.video?.duration) || 30));
+
+  if (images.length === 0 && !playUrl) {
+    throw new Error('TikTok link did not contain playable video/photos');
+  }
+
+  return {
+    kind: images.length > 0 ? 'photo' : 'video',
+    title,
+    playUrl,
+    coverUrl,
+    images,
+    durationSec,
+    referer: 'https://www.tiktok.com/',
+  };
+}
+
+/**
+ * Resolve a TikTok share URL and mirror the video/cover/photos into Cloudflare R2 when configured.
+ */
+export async function resolveAndImportTikTokMedia(
+  rawUrl,
+  r2Config = null,
+  { fetchImpl = fetch } = {},
+) {
+  const cleanUrl = extractTikTokUrl(rawUrl);
+  if (!cleanUrl) {
+    throw new Error('សូមដាក់ Link TikTok ត្រឹមត្រូវ (ឧ. https://vt.tiktok.com/...)');
+  }
+
+  let resolved;
+  try {
+    resolved = await resolveViaTikWm(cleanUrl, fetchImpl);
+  } catch (tikwmErr) {
+    try {
+      resolved = await resolveViaTikTokHtml(cleanUrl, fetchImpl);
+    } catch {
+      throw tikwmErr;
+    }
+  }
+
+  const shouldMirrorToR2 = Boolean(r2Config?.enabled && !r2Config?.skipNetworkSync);
+  if (!shouldMirrorToR2) {
+    return {
+      kind: resolved.kind,
+      title: resolved.title,
+      videoUrl: resolved.kind === 'photo' ? resolved.images[0] : resolved.playUrl,
+      thumbnailUrl:
+        resolved.coverUrl ||
+        (resolved.kind === 'photo' ? resolved.images[0] : ''),
+      photoUrls: resolved.images,
+      durationSec: resolved.kind === 'photo' ? 15 : resolved.durationSec,
+      mirroredToR2: false,
+    };
+  }
+
+  const extraHeaders = resolved.referer ? { Referer: resolved.referer } : {};
+
+  if (resolved.kind === 'photo') {
+    const mirroredPhotos = [];
+    for (const imgUrl of resolved.images) {
+      const { buffer, contentType } = await fetchBinaryWithLimit(
+        imgUrl,
+        MAX_IMAGE_BYTES,
+        fetchImpl,
+        extraHeaders,
+      );
+      const mime = contentType.startsWith('image/') ? contentType : 'image/jpeg';
+      const ext = mime.includes('png')
+        ? '.png'
+        : mime.includes('webp')
+          ? '.webp'
+          : '.jpg';
+      const key = `posters/tt-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+      const r2Url = await putR2BinaryObject(r2Config, key, buffer, mime);
+      mirroredPhotos.push(r2Url);
+    }
+
+    return {
+      kind: 'photo',
+      title: resolved.title,
+      videoUrl: mirroredPhotos[0],
+      thumbnailUrl: mirroredPhotos[0],
+      photoUrls: mirroredPhotos,
+      durationSec: 15,
+      mirroredToR2: true,
+    };
+  }
+
+  const { buffer: videoBuf, contentType: videoCt } = await fetchBinaryWithLimit(
+    resolved.playUrl,
+    MAX_VIDEO_BYTES,
+    fetchImpl,
+    extraHeaders,
+  );
+  const videoMime = videoCt.startsWith('video/') ? videoCt : 'video/mp4';
+  const videoExt = videoMime.includes('webm') ? '.webm' : '.mp4';
+  const videoKey = `videos/tt-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${videoExt}`;
+  const mirroredVideoUrl = await putR2BinaryObject(
+    r2Config,
+    videoKey,
+    videoBuf,
+    videoMime,
+  );
+
+  let mirroredThumbUrl = '';
+  if (resolved.coverUrl) {
+    try {
+      const { buffer: thumbBuf, contentType: thumbCt } = await fetchBinaryWithLimit(
+        resolved.coverUrl,
+        MAX_IMAGE_BYTES,
+        fetchImpl,
+        extraHeaders,
+      );
+      const thumbMime = thumbCt.startsWith('image/') ? thumbCt : 'image/jpeg';
+      const thumbExt = thumbMime.includes('webp') ? '.webp' : '.jpg';
+      const thumbKey = `posters/tt-thumb-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${thumbExt}`;
+      mirroredThumbUrl = await putR2BinaryObject(
+        r2Config,
+        thumbKey,
+        thumbBuf,
+        thumbMime,
+      );
+    } catch {
+      // Keep empty thumbnail; client/player still works cleanly
+    }
+  }
+
+  return {
+    kind: 'video',
+    title: resolved.title,
+    videoUrl: mirroredVideoUrl,
+    thumbnailUrl: mirroredThumbUrl,
+    photoUrls: [],
+    durationSec: resolved.durationSec,
+    mirroredToR2: true,
+  };
+}
