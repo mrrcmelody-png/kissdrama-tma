@@ -19,6 +19,20 @@ import { getFirstImageUrl, isVideoUrl } from '../lib/media';
 import type { AdminProfile, FeedItem, Lang, User } from '../types';
 import { FloatingTelegramAd } from './FloatingTelegramAd';
 
+function bindAudioUnlockHandlers(tryUnlock: () => void): () => void {
+  const opts: AddEventListenerOptions = { capture: true, passive: true };
+  window.addEventListener('touchend', tryUnlock, opts);
+  window.addEventListener('pointerup', tryUnlock, opts);
+  window.addEventListener('click', tryUnlock, opts);
+  window.addEventListener('keydown', tryUnlock, true);
+  return () => {
+    window.removeEventListener('touchend', tryUnlock, opts);
+    window.removeEventListener('pointerup', tryUnlock, opts);
+    window.removeEventListener('click', tryUnlock, opts);
+    window.removeEventListener('keydown', tryUnlock, true);
+  };
+}
+
 interface VideoSlideProps {
   item: FeedItem;
   lang: Lang;
@@ -85,6 +99,7 @@ export const VideoSlide = memo(function VideoSlide({
   const durationRef = useRef<number>(item.duration_sec || 60);
 
   const [paused, setPaused] = useState(false);
+  const [autoplayMuted, setAutoplayMuted] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [hasFrame, setHasFrame] = useState(false);
   const [videoError, setVideoError] = useState(false);
@@ -262,34 +277,50 @@ export const VideoSlide = memo(function VideoSlide({
 
     if (isActive) {
       video.muted = false;
+      video.volume = 1;
       setPaused(false);
+      setAutoplayMuted(false);
       const playPromise = video.play();
       if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => {
-          video.muted = true;
-          video.play().catch(() => setPaused(true));
-
-          const unlockAudio = () => {
+        playPromise
+          .then(() => {
             if (!cancelled && videoRef.current) {
-              videoRef.current.muted = false;
-              videoRef.current.play().catch(() => {});
+              setAutoplayMuted(Boolean(videoRef.current.muted));
             }
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('keydown', unlockAudio);
-          };
-          window.addEventListener('pointerdown', unlockAudio, { once: true });
-          window.addEventListener('touchstart', unlockAudio, { once: true });
-          window.addEventListener('keydown', unlockAudio, { once: true });
-          removeUnlockListener = () => {
-            window.removeEventListener('pointerdown', unlockAudio);
-            window.removeEventListener('touchstart', unlockAudio);
-            window.removeEventListener('keydown', unlockAudio);
-          };
-        });
+          })
+          .catch(() => {
+            if (cancelled) return;
+            video.muted = true;
+            setAutoplayMuted(true);
+            video.play().catch(() => setPaused(true));
+
+            const tryUnlock = () => {
+              const v = videoRef.current;
+              if (cancelled || !v || !isActiveRef.current) return;
+              v.muted = false;
+              v.volume = 1;
+              const p = v.play();
+              if (p && typeof p.then === 'function') {
+                p.then(() => {
+                  if (!cancelled) {
+                    setAutoplayMuted(false);
+                    setPaused(false);
+                    removeUnlockListener?.();
+                    removeUnlockListener = null;
+                  }
+                }).catch(() => {
+                  if (!cancelled) {
+                    v.muted = true;
+                  }
+                });
+              }
+            };
+            removeUnlockListener = bindAudioUnlockHandlers(tryUnlock);
+          });
       }
     } else {
       video.muted = true;
+      setAutoplayMuted(false);
       const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
       if (isIOS && !primedRef.current) {
         // Pre-warm iOS WKWebView AVPlayer decoder offscreen without flushing frame 0 on Android
@@ -322,27 +353,29 @@ export const VideoSlide = memo(function VideoSlide({
     let removeUnlockListener: (() => void) | null = null;
     audio.muted = false;
     setPaused(false);
+    setAutoplayMuted(false);
 
     const playPromise = audio.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {
-        const unlockAudio = () => {
-          if (!cancelled && audioRef.current && !currentSlideIsVideo) {
-            audioRef.current.muted = false;
-            audioRef.current.play().catch(() => {});
+        if (cancelled) return;
+        setAutoplayMuted(true);
+        const tryUnlock = () => {
+          const a = audioRef.current;
+          if (cancelled || !a || currentSlideIsVideo || !isActiveRef.current) return;
+          a.muted = false;
+          const p = a.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              if (!cancelled) {
+                setAutoplayMuted(false);
+                removeUnlockListener?.();
+                removeUnlockListener = null;
+              }
+            }).catch(() => {});
           }
-          window.removeEventListener('pointerdown', unlockAudio);
-          window.removeEventListener('touchstart', unlockAudio);
-          window.removeEventListener('keydown', unlockAudio);
         };
-        window.addEventListener('pointerdown', unlockAudio, { once: true });
-        window.addEventListener('touchstart', unlockAudio, { once: true });
-        window.addEventListener('keydown', unlockAudio, { once: true });
-        removeUnlockListener = () => {
-          window.removeEventListener('pointerdown', unlockAudio);
-          window.removeEventListener('touchstart', unlockAudio);
-          window.removeEventListener('keydown', unlockAudio);
-        };
+        removeUnlockListener = bindAudioUnlockHandlers(tryUnlock);
       });
     }
 
@@ -378,11 +411,12 @@ export const VideoSlide = memo(function VideoSlide({
     if (bgAudioUrl) {
       const audio = audioRef.current;
       if (!audio) return;
-      if (audio.paused) {
+      if (audio.paused || audio.muted || autoplayMuted) {
         audio.muted = false;
         audio.play().catch(() => {});
+        setAutoplayMuted(false);
         setPaused(false);
-        flashState(false);
+        if (audio.paused) flashState(false);
       } else {
         audio.pause();
         setPaused(true);
@@ -393,9 +427,18 @@ export const VideoSlide = memo(function VideoSlide({
 
     const video = videoRef.current;
     if (!video) return;
+    if (video.muted && !video.paused) {
+      video.muted = false;
+      video.volume = 1;
+      video.play().catch(() => {});
+      setAutoplayMuted(false);
+      return;
+    }
     if (video.paused) {
       video.muted = false;
+      video.volume = 1;
       video.play().catch(() => {});
+      setAutoplayMuted(false);
       setPaused(false);
       flashState(false);
     } else {
@@ -683,7 +726,6 @@ export const VideoSlide = memo(function VideoSlide({
             <video
               ref={videoRef}
               playsInline
-              muted={!isActive}
               preload="auto"
               poster={item.thumbnail_url || item.drama_poster_url}
               loop={!autoPlayNext}
@@ -770,6 +812,28 @@ export const VideoSlide = memo(function VideoSlide({
         onClick={handleSurfaceTap}
         className="absolute inset-0 z-20 cursor-pointer"
       />
+
+      {isActive && autoplayMuted && !paused && !miniStage && !videoError && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (videoRef.current) {
+              videoRef.current.muted = false;
+              videoRef.current.volume = 1;
+              videoRef.current.play().catch(() => {});
+            }
+            if (audioRef.current) {
+              audioRef.current.muted = false;
+              audioRef.current.play().catch(() => {});
+            }
+            setAutoplayMuted(false);
+          }}
+          className="animate-pulse absolute top-24 left-1/2 z-30 -translate-x-1/2 rounded-full bg-black/75 px-3.5 py-1.5 text-[11.5px] font-extrabold text-white ring-1 ring-white/25 backdrop-blur-md shadow-lg active:scale-95"
+        >
+          {lang === 'km' ? '🔇 ចុចដើម្បីបើកសំឡេង' : '🔇 Tap for sound'}
+        </button>
+      )}
 
       {!miniStage && (
         <>
@@ -1197,25 +1261,29 @@ function CarouselVideoItem({
 
     if (active && !paused) {
       vid.muted = false;
+      vid.volume = 1;
       const p = vid.play();
       if (p && typeof p.catch === 'function') {
         p.catch(() => {
+          if (cancelled) return;
           vid.muted = true;
           vid.play().catch(() => {});
-          const unlock = () => {
-            if (!cancelled && vidRef.current && active && !paused) {
-              vidRef.current.muted = false;
-              vidRef.current.play().catch(() => {});
+          const tryUnlock = () => {
+            const v = vidRef.current;
+            if (cancelled || !v || !active || paused) return;
+            v.muted = false;
+            v.volume = 1;
+            const up = v.play();
+            if (up && typeof up.then === 'function') {
+              up.then(() => {
+                removeUnlock?.();
+                removeUnlock = null;
+              }).catch(() => {
+                v.muted = true;
+              });
             }
-            window.removeEventListener('pointerdown', unlock);
-            window.removeEventListener('touchstart', unlock);
           };
-          window.addEventListener('pointerdown', unlock, { once: true });
-          window.addEventListener('touchstart', unlock, { once: true });
-          removeUnlock = () => {
-            window.removeEventListener('pointerdown', unlock);
-            window.removeEventListener('touchstart', unlock);
-          };
+          removeUnlock = bindAudioUnlockHandlers(tryUnlock);
         });
       }
     } else {
