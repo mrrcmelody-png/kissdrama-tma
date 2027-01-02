@@ -360,7 +360,7 @@ export function adminClearCatalog(adminKey?: string) {
 export function adminImportWebUrl(url: string, adminKey?: string) {
   return apiFetch<{
     ok: boolean;
-    kind: 'video' | 'photo';
+    kind: 'video' | 'photo' | 'mixed';
     title: string;
     description?: string;
     authorName?: string;

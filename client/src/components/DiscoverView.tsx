@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { formatCount, getDisplayEpisodeLikes, t } from '../lib/i18n';
+import { getFirstImageUrl, isVideoUrl } from '../lib/media';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
 import {
   getCachedVideoThumb,
@@ -109,11 +110,13 @@ export function DiscoverView({
     const q = query.trim().toLowerCase();
     const matched = feed.filter((item) => {
       if (item.show_on_discover === false) return false;
-      const isPhoto =
-        (item.photo_urls && item.photo_urls.length > 0) ||
-        item.stream_type === 'photo';
-      if (filterTab === 'videos' && isPhoto) return false;
-      if (filterTab === 'photos' && !isPhoto) return false;
+      const slides = item.photo_urls || [];
+      const isCarousel = slides.length > 0 || item.stream_type === 'photo';
+      const hasPhotoSlide =
+        slides.some((u) => !isVideoUrl(u)) || item.stream_type === 'photo';
+      const hasVideoSlide = !isCarousel || slides.some((u) => isVideoUrl(u));
+      if (filterTab === 'videos' && !hasVideoSlide) return false;
+      if (filterTab === 'photos' && !hasPhotoSlide) return false;
       if (
         filterTab !== 'top' &&
         filterTab !== 'videos' &&
@@ -409,8 +412,12 @@ export function DiscoverView({
                   <div className="relative aspect-[3/4] w-full overflow-hidden rounded-xl bg-neutral-900">
                     <DiscoverVideoThumb
                       videoUrl={item.video_url}
-                      fallbackUrl={item.thumbnail_url || item.drama_poster_url}
-                      streamType={item.stream_type}
+                      fallbackUrl={getFirstImageUrl(item)}
+                      streamType={
+                        isVideoUrl(item.video_url) && !getFirstImageUrl(item)
+                          ? 'mp4'
+                          : item.stream_type
+                      }
                       alt={altText}
                     />
 
@@ -450,8 +457,8 @@ export function DiscoverView({
                     <div className="flex min-w-0 items-center gap-1.5">
                       <img
                         src={
-                          (item.author_name || '').trim() && item.thumbnail_url
-                            ? item.thumbnail_url
+                          (item.author_name || '').trim() && getFirstImageUrl(item)
+                            ? getFirstImageUrl(item)
                             : adminPhotoUrl
                         }
                         alt=""

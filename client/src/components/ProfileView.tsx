@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { formatCount, getDisplayEpisodeViews, t } from '../lib/i18n';
+import { getFirstImageUrl, isVideoUrl } from '../lib/media';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
 import {
   getCachedVideoThumb,
@@ -727,8 +728,12 @@ function EpisodeThumbGrid({
           >
             <EpisodeGridThumb
               videoUrl={item.video_url}
-              fallbackUrl={item.thumbnail_url || item.drama_poster_url}
-              streamType={item.stream_type}
+              fallbackUrl={getFirstImageUrl(item)}
+              streamType={
+                isVideoUrl(item.video_url) && !getFirstImageUrl(item)
+                  ? 'mp4'
+                  : item.stream_type
+              }
               alt={item.title_en}
             />
             {isPinned && (

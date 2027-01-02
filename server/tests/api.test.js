@@ -869,11 +869,17 @@ test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gall
 
   const galleryHtml = `
     <html>
-      <head><title>Photo Album</title></head>
+      <head>
+        <title>Photo Album</title>
+        <meta property="og:image" content="https://cdn.example.com/thumbs/p1.jpg" />
+      </head>
       <body>
         <img src="/assets/favicon.svg" />
-        <img src="https://cdn.example.com/p1.jpg" width="600" height="800" />
-        <img data-src="https://cdn.example.com/p2.webp" width="600" height="800" />
+        <img src="/img/logo-vertical.png" />
+        <img src="/img/bg.jpg" />
+        <img class="img-front" src="https://cdn.example.com/p1.jpg" width="1080" height="720" />
+        <img class="img-back" src="https://cdn.example.com/p1.jpg" width="1080" height="720" />
+        <img class="img-front" data-src="https://cdn.example.com/p2.webp" width="844" height="1500" />
       </body>
     </html>
   `;
@@ -893,5 +899,40 @@ test('resolveAndImportWebMedia blocks private IPs and extracts HTML video & gall
   assert.deepEqual(webPhotoRes.photoUrls, [
     'https://cdn.example.com/p1.jpg',
     'https://cdn.example.com/p2.webp',
+  ]);
+
+  const mixedAlbumHtml = `
+    <html>
+      <head><title>Mixed Album</title></head>
+      <body>
+        <video poster="https://cdn.example.com/v1-poster.jpg">
+          <source src="https://cdn.example.com/clip1.mp4" type="video/mp4" />
+        </video>
+        <img class="img-front" src="https://cdn.example.com/pic2.jpg" width="1080" height="1350" />
+        <video>
+          <source src="https://cdn.example.com/clip3.mp4" type="video/mp4" />
+        </video>
+      </body>
+    </html>
+  `;
+  const webMixedRes = await resolveAndImportWebMedia(
+    'https://gallery.example.com/mixed-album',
+    null,
+    {
+      lookupImpl: mockLookup,
+      fetchImpl: async () =>
+        new Response(mixedAlbumHtml, {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    },
+  );
+  assert.equal(webMixedRes.kind, 'mixed');
+  assert.equal(webMixedRes.videoUrl, 'https://cdn.example.com/clip1.mp4');
+  assert.equal(webMixedRes.thumbnailUrl, 'https://cdn.example.com/v1-poster.jpg');
+  assert.deepEqual(webMixedRes.photoUrls, [
+    'https://cdn.example.com/clip1.mp4',
+    'https://cdn.example.com/pic2.jpg',
+    'https://cdn.example.com/clip3.mp4',
   ]);
 });

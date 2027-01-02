@@ -1,5 +1,5 @@
 import type Hls from 'hls.js';
-import { Check, Heart, Images, Pause, Play, Plus } from 'lucide-react';
+import { Check, Film, Heart, Images, Pause, Play, Plus } from 'lucide-react';
 import {
   memo,
   useCallback,
@@ -15,6 +15,7 @@ import {
   getDisplayEpisodeShares,
   t,
 } from '../lib/i18n';
+import { getFirstImageUrl, isVideoUrl } from '../lib/media';
 import type { FeedItem, Lang } from '../types';
 
 interface VideoSlideProps {
@@ -84,9 +85,10 @@ export const VideoSlide = memo(function VideoSlide({
   const [hearts, setHearts] = useState<Array<{ id: number; x: number; y: number }>>([]);
   const [nextPreloadReady, setNextPreloadReady] = useState(false);
 
-  // TikTok Photo Mode horizontal carousel state
+  // TikTok Photo & Mixed Video+Photo horizontal carousel state
   const photos = item.photo_urls && item.photo_urls.length > 0 ? item.photo_urls : [];
   const isPhotoPost = photos.length > 0 || item.stream_type === 'photo';
+  const hasMixedVideo = isPhotoPost && photos.some((u) => isVideoUrl(u));
   const bgAudioUrl = isPhotoPost ? (item.audio_url || '').trim() : '';
   const shouldMountVideo = !isPhotoPost && (isActive || (isNext && nextPreloadReady));
 
@@ -99,6 +101,8 @@ export const VideoSlide = memo(function VideoSlide({
     return () => window.clearTimeout(timer);
   }, [isNext, isActive, isPhotoPost]);
   const [photoIndex, setPhotoIndex] = useState(0);
+  const currentSlideUrl = isPhotoPost ? photos[photoIndex] || '' : '';
+  const currentSlideIsVideo = isPhotoPost && isVideoUrl(currentSlideUrl);
   const photoStageRef = useRef<HTMLDivElement | null>(null);
   const photoTrackRef = useRef<HTMLDivElement | null>(null);
   const photoStartXRef = useRef<number | null>(null);
@@ -111,6 +115,12 @@ export const VideoSlide = memo(function VideoSlide({
   useEffect(() => {
     setPhotoIndex(0);
   }, [item.id]);
+
+  useEffect(() => {
+    if (isPhotoPost && (currentSlideIsVideo || bgAudioUrl)) {
+      setPaused(false);
+    }
+  }, [isPhotoPost, photoIndex, isActive, currentSlideIsVideo, bgAudioUrl]);
 
   const applyPhotoTransform = useCallback(
     (targetIdx: number, offsetPx: number, animate: boolean) => {
@@ -136,7 +146,7 @@ export const VideoSlide = memo(function VideoSlide({
     if (!isPhotoPost || !shouldLoad) return;
     for (const offset of [-1, 1, 2]) {
       const src = photos[photoIndex + offset];
-      if (src) {
+      if (src && !isVideoUrl(src)) {
         const img = new Image();
         img.src = src;
       }
@@ -276,7 +286,10 @@ export const VideoSlide = memo(function VideoSlide({
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!isActive || !bgAudioUrl || !audio) {
+    if (!isActive || !bgAudioUrl || !audio || currentSlideIsVideo) {
+      if (audio) {
+        audio.pause();
+      }
       return;
     }
 
@@ -289,7 +302,7 @@ export const VideoSlide = memo(function VideoSlide({
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {
         const unlockAudio = () => {
-          if (!cancelled && audioRef.current) {
+          if (!cancelled && audioRef.current && !currentSlideIsVideo) {
             audioRef.current.muted = false;
             audioRef.current.play().catch(() => {});
           }
@@ -312,9 +325,11 @@ export const VideoSlide = memo(function VideoSlide({
       cancelled = true;
       removeUnlockListener?.();
       audio.pause();
-      audio.currentTime = 0;
+      if (!isActive) {
+        audio.currentTime = 0;
+      }
     };
-  }, [isActive, bgAudioUrl]);
+  }, [isActive, bgAudioUrl, currentSlideIsVideo]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -328,6 +343,13 @@ export const VideoSlide = memo(function VideoSlide({
   }
 
   function togglePlay() {
+    if (isPhotoPost && currentSlideIsVideo) {
+      const nextPaused = !paused;
+      setPaused(nextPaused);
+      flashState(nextPaused);
+      return;
+    }
+
     if (bgAudioUrl) {
       const audio = audioRef.current;
       if (!audio) return;
@@ -384,7 +406,7 @@ export const VideoSlide = memo(function VideoSlide({
     }
 
     lastTapRef.current = now;
-    if (isPhotoPost && !bgAudioUrl) return;
+    if (isPhotoPost && !bgAudioUrl && !currentSlideIsVideo) return;
     tapTimerRef.current = window.setTimeout(() => {
       togglePlay();
       tapTimerRef.current = null;
@@ -497,7 +519,12 @@ export const VideoSlide = memo(function VideoSlide({
   const dramaTitle = lang === 'km' ? item.drama_title_km : item.drama_title_en;
   const epTitle = (lang === 'km' ? item.title_km : item.title_en).trim();
   const caption = (lang === 'km' ? item.caption_km : item.caption_en).trim();
-  const avatarSrc = item.thumbnail_url || item.drama_poster_url;
+  const safeImageThumb = getFirstImageUrl(item);
+  const avatarSrc = safeImageThumb || '/posters/admin-avatar.jpg';
+  const carouselBackdropSrc =
+    isPhotoPost && currentSlideUrl && !isVideoUrl(currentSlideUrl)
+      ? currentSlideUrl
+      : safeImageThumb;
   const rawAuthor = (item.author_name || '').trim();
   const isGenericContainer =
     item.drama_slug === 'linfafa-vip8-drops' ||
@@ -549,10 +576,10 @@ export const VideoSlide = memo(function VideoSlide({
             />
           )}
 
-          {/* Subtle ambient backdrop behind photo (active only to avoid offscreen GPU blur cost) */}
-          {isActive && photos[photoIndex] && (
+          {/* Subtle ambient backdrop behind slide (active only to avoid offscreen GPU blur cost) */}
+          {isActive && carouselBackdropSrc && (
             <img
-              src={photos[photoIndex]}
+              src={carouselBackdropSrc}
               alt=""
               decoding="async"
               className="pointer-events-none absolute inset-0 z-0 h-full w-full scale-110 object-cover opacity-30 blur-xl"
@@ -566,25 +593,41 @@ export const VideoSlide = memo(function VideoSlide({
             </div>
           )}
 
-          {/* Horizontal Swipeable Photo Track */}
+          {/* Horizontal Swipeable Photo & Mixed Video Track */}
           <div
             ref={photoTrackRef}
             className="relative z-10 flex h-full w-full will-change-transform"
           >
-            {photos.map((url, idx) => (
-              <div
-                key={`${url}-${idx}`}
-                className="flex h-full w-full shrink-0 items-center justify-center"
-              >
-                <img
-                  src={url}
-                  alt={`${dramaTitle} ${idx + 1}`}
-                  decoding="async"
-                  className="max-h-full w-full object-contain"
-                  draggable={false}
-                />
-              </div>
-            ))}
+            {photos.map((url, idx) => {
+              const slideIsVideo = isVideoUrl(url);
+              const slideMounted = shouldLoad && Math.abs(idx - photoIndex) <= 1;
+              const slideActive = isActive && idx === photoIndex;
+              return (
+                <div
+                  key={`${url}-${idx}`}
+                  className="flex h-full w-full shrink-0 items-center justify-center"
+                >
+                  {slideIsVideo ? (
+                    <CarouselVideoItem
+                      url={url}
+                      posterUrl={safeImageThumb}
+                      mounted={slideMounted}
+                      active={slideActive}
+                      paused={paused}
+                      playbackRate={playbackRate}
+                    />
+                  ) : (
+                    <img
+                      src={url}
+                      alt={`${dramaTitle} ${idx + 1}`}
+                      decoding="async"
+                      className="max-h-full w-full object-contain"
+                      draggable={false}
+                    />
+                  )}
+                </div>
+              );
+            })}
           </div>
         </>
       ) : (
@@ -915,8 +958,17 @@ export const VideoSlide = memo(function VideoSlide({
             </button>
             {isPhotoPost && (
               <span className="inline-flex shrink-0 items-center gap-1 rounded bg-white/20 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                <Images className="h-3 w-3" />
-                Photo
+                {hasMixedVideo ? (
+                  <>
+                    <Film className="h-3 w-3" />
+                    {photos.every((u) => isVideoUrl(u)) ? 'Videos' : 'Video • Photo'}
+                  </>
+                ) : (
+                  <>
+                    <Images className="h-3 w-3" />
+                    Photo
+                  </>
+                )}
               </span>
             )}
           </div>
@@ -1000,3 +1052,155 @@ export const VideoSlide = memo(function VideoSlide({
     </div>
   );
 });
+
+function CarouselVideoItem({
+  url,
+  posterUrl,
+  mounted,
+  active,
+  paused,
+  playbackRate,
+}: {
+  url: string;
+  posterUrl: string;
+  mounted: boolean;
+  active: boolean;
+  paused: boolean;
+  playbackRate: number;
+}) {
+  const vidRef = useRef<HTMLVideoElement | null>(null);
+  const hlsInstRef = useRef<Hls | null>(null);
+  const [hasSlideFrame, setHasSlideFrame] = useState(false);
+
+  useEffect(() => {
+    const vid = vidRef.current;
+    if (!mounted || !vid) {
+      setHasSlideFrame(false);
+      return;
+    }
+
+    let cancelled = false;
+    setHasSlideFrame(false);
+    const isHls = url.toLowerCase().includes('.m3u8');
+
+    if (hlsInstRef.current) {
+      hlsInstRef.current.destroy();
+      hlsInstRef.current = null;
+    }
+
+    if (isHls) {
+      import('hls.js')
+        .then(({ default: HlsModule }) => {
+          if (cancelled || !vidRef.current) return;
+          if (HlsModule.isSupported()) {
+            const hls = new HlsModule({
+              enableWorker: true,
+              lowLatencyMode: false,
+              maxBufferLength: 10,
+              maxMaxBufferLength: 20,
+            });
+            hlsInstRef.current = hls;
+            hls.loadSource(url);
+            hls.attachMedia(vidRef.current);
+          } else {
+            vidRef.current.src = url;
+          }
+        })
+        .catch(() => {});
+    } else {
+      vid.src = url;
+    }
+
+    return () => {
+      cancelled = true;
+      if (hlsInstRef.current) {
+        hlsInstRef.current.destroy();
+        hlsInstRef.current = null;
+      }
+      if (vid) {
+        vid.pause();
+        vid.removeAttribute('src');
+        vid.load();
+      }
+    };
+  }, [mounted, url]);
+
+  useEffect(() => {
+    const vid = vidRef.current;
+    if (!mounted || !vid) return;
+    let cancelled = false;
+    let removeUnlock: (() => void) | null = null;
+    vid.playbackRate = playbackRate;
+
+    if (active && !paused) {
+      vid.muted = false;
+      const p = vid.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          vid.muted = true;
+          vid.play().catch(() => {});
+          const unlock = () => {
+            if (!cancelled && vidRef.current && active && !paused) {
+              vidRef.current.muted = false;
+              vidRef.current.play().catch(() => {});
+            }
+            window.removeEventListener('pointerdown', unlock);
+            window.removeEventListener('touchstart', unlock);
+          };
+          window.addEventListener('pointerdown', unlock, { once: true });
+          window.addEventListener('touchstart', unlock, { once: true });
+          removeUnlock = () => {
+            window.removeEventListener('pointerdown', unlock);
+            window.removeEventListener('touchstart', unlock);
+          };
+        });
+      }
+    } else {
+      vid.muted = true;
+      vid.pause();
+    }
+
+    return () => {
+      cancelled = true;
+      removeUnlock?.();
+    };
+  }, [mounted, active, paused, playbackRate]);
+
+  if (!mounted) {
+    return posterUrl ? (
+      <img
+        src={posterUrl}
+        alt=""
+        decoding="async"
+        className="max-h-full w-full object-contain"
+        draggable={false}
+      />
+    ) : null;
+  }
+
+  return (
+    <div className="relative flex h-full w-full items-center justify-center">
+      {(!hasSlideFrame || !active) && posterUrl && (
+        <img
+          src={posterUrl}
+          alt=""
+          decoding="async"
+          className="pointer-events-none absolute inset-0 z-0 h-full w-full object-contain"
+          draggable={false}
+        />
+      )}
+      <video
+        ref={vidRef}
+        playsInline
+        loop
+        muted={!active}
+        preload="auto"
+        poster={posterUrl || undefined}
+        onLoadedData={() => setHasSlideFrame(true)}
+        onPlaying={() => setHasSlideFrame(true)}
+        style={{ transform: 'translateZ(0)' }}
+        className="relative z-10 max-h-full w-full object-contain"
+      />
+    </div>
+  );
+}

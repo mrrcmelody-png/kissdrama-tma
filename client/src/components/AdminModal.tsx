@@ -13,6 +13,7 @@ import {
   getDramaDetail,
   uploadFileDirectToR2,
 } from '../lib/api';
+import { isVideoUrl } from '../lib/media';
 import {
   captureVideoThumbnailFromFile,
   captureVideoThumbnailFromUrl,
@@ -239,14 +240,22 @@ export function AdminModal({
     setMessage(null);
     try {
       const res = await adminImportWebUrl(link, adminKey || undefined);
-      if (res.kind === 'photo' && res.photoUrls.length > 0) {
+      if (
+        (res.kind === 'photo' || res.kind === 'mixed') &&
+        res.photoUrls.length > 0
+      ) {
         setEpPostKind('photo');
         setEpPhotoUrls(res.photoUrls);
+        if (res.thumbnailUrl && !isVideoUrl(res.thumbnailUrl)) {
+          setEpThumbUrl(res.thumbnailUrl);
+        }
         setEpAudioUrl(res.audioUrl || '');
       } else {
         setEpPostKind('video');
         setEpVideoUrl(res.videoUrl);
-        if (res.thumbnailUrl) setEpThumbUrl(res.thumbnailUrl);
+        if (res.thumbnailUrl && !isVideoUrl(res.thumbnailUrl)) {
+          setEpThumbUrl(res.thumbnailUrl);
+        }
         setEpAudioUrl('');
         setEpDuration(res.durationSec || 30);
       }
@@ -314,6 +323,17 @@ export function AdminModal({
         return;
       }
 
+      const firstCarouselVideo =
+        epPostKind === 'photo'
+          ? epPhotoUrls.find((u) => isVideoUrl(u))
+          : undefined;
+      const firstCarouselImage =
+        epPostKind === 'photo'
+          ? epPhotoUrls.find((u) => !isVideoUrl(u))
+          : undefined;
+      const safeImageThumb =
+        epThumbUrl.trim() && !isVideoUrl(epThumbUrl) ? epThumbUrl.trim() : '';
+
       const added = await adminAddEpisode(
         targetDrama.id,
         {
@@ -322,9 +342,14 @@ export function AdminModal({
           title_km: epTitleKm.trim() || epTitleEn.trim(),
           caption_en: epCaption.trim(),
           caption_km: epCaption.trim(),
-          video_url: epPostKind === 'photo' ? epPhotoUrls[0] : epVideoUrl.trim(),
+          video_url:
+            epPostKind === 'photo'
+              ? firstCarouselVideo || epPhotoUrls[0]
+              : epVideoUrl.trim(),
           thumbnail_url:
-            epPostKind === 'video' && epThumbUrl.trim() ? epThumbUrl.trim() : undefined,
+            epPostKind === 'photo'
+              ? safeImageThumb || firstCarouselImage || undefined
+              : safeImageThumb || undefined,
           photo_urls: epPostKind === 'photo' ? epPhotoUrls : [],
           show_on_profile: epShowOnProfile,
           show_on_discover: epShowOnDiscover,
@@ -334,7 +359,12 @@ export function AdminModal({
           search_tag: epSearchTag.trim(),
           author_name: epAuthorName.trim(),
           audio_url: epPostKind === 'photo' && epAudioUrl.trim() ? epAudioUrl.trim() : '',
-          duration_sec: epPostKind === 'photo' ? 15 : epDuration,
+          duration_sec:
+            epPostKind === 'photo'
+              ? firstCarouselVideo
+                ? epDuration || 60
+                : 15
+              : epDuration,
           notify_users: notifyUsers,
         },
         adminKey || undefined,
@@ -407,15 +437,16 @@ export function AdminModal({
     try {
       for (let i = 0; i < list.length; i += 1) {
         setUploadPct(Math.round(((i + 0.5) / list.length) * 100));
+        const folder = list[i].type.startsWith('video/') ? 'videos' : 'posters';
         const url = await uploadFileDirectToR2(
           list[i],
-          'posters',
+          folder,
           adminKey || undefined,
         );
         uploaded.push(url);
       }
       setEpPhotoUrls((prev) => [...prev, ...uploaded]);
-      setMessage(`Uploaded ${uploaded.length} photo(s) to Cloudflare R2!`);
+      setMessage(`Uploaded ${uploaded.length} media slide(s) to Cloudflare R2!`);
     } catch (err) {
       if (uploaded.length > 0) {
         setEpPhotoUrls((prev) => [...prev, ...uploaded]);
@@ -1321,7 +1352,7 @@ export function AdminModal({
                           : 'text-white/60 hover:text-white'
                       }`}
                     >
-                      🎬 វីដេអូ (Video)
+                      🎬 វីដេអូទោល (Video)
                     </button>
                     <button
                       type="button"
@@ -1332,7 +1363,7 @@ export function AdminModal({
                           : 'text-white/60 hover:text-white'
                       }`}
                     >
-                      🖼️ រូបភាពអូស (Photos)
+                      🖼️ រូប / វីដេអូលាយ (អូស)
                     </button>
                   </div>
 
@@ -1415,16 +1446,16 @@ export function AdminModal({
                     <div className="space-y-2.5 rounded-2xl border border-white/10 bg-black/50 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-white/85">
-                          រូបភាព ({epPhotoUrls.length}/20)
+                          Slides អូស ({epPhotoUrls.length}/20)
                         </span>
                         {r2Configured && (
                           <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#20D5EC] px-3.5 py-2 text-xs font-extrabold text-black active:scale-95">
                             <Upload className="h-4 w-4" />
-                            <span>ជ្រើសរូបច្រើនសន្លឹក</span>
+                            <span>ជ្រើសរូប / វីដេអូច្រើន</span>
                             <input
                               type="file"
                               multiple
-                              accept="image/jpeg,image/png,image/webp,image/gif"
+                              accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                               className="hidden"
                               disabled={busy}
                               onChange={(e) => {
@@ -1440,7 +1471,7 @@ export function AdminModal({
                         <input
                           value={epPhotoUrlInput}
                           onChange={(e) => setEpPhotoUrlInput(e.target.value)}
-                          placeholder="ឬដាក់ Link រូបភាព (https://...)"
+                          placeholder="ឬដាក់ Link រូបភាព / វីដេអូ (.jpg, .mp4)"
                           className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black px-3 py-2 text-xs text-white outline-none"
                         />
                         <button
@@ -1459,33 +1490,45 @@ export function AdminModal({
 
                       {epPhotoUrls.length > 0 && (
                         <div className="flex gap-2 overflow-x-auto pt-1 no-scrollbar">
-                          {epPhotoUrls.map((url, idx) => (
-                            <div
-                              key={`${url}-${idx}`}
-                              className="relative h-20 w-15 shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/20"
-                            >
-                              <img
-                                src={url}
-                                alt={`Slide ${idx + 1}`}
-                                className="h-full w-full object-cover"
-                              />
-                              <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 text-[10px] font-bold text-white">
-                                {idx + 1}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEpPhotoUrls((prev) =>
-                                    prev.filter((_, i) => i !== idx),
-                                  )
-                                }
-                                className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-xs font-bold text-white"
-                                aria-label="Remove photo"
+                          {epPhotoUrls.map((url, idx) => {
+                            const slideVideo = isVideoUrl(url);
+                            return (
+                              <div
+                                key={`${url}-${idx}`}
+                                className="relative h-20 w-15 shrink-0 overflow-hidden rounded-xl bg-zinc-900 ring-1 ring-white/20"
                               >
-                                ×
-                              </button>
-                            </div>
-                          ))}
+                                {slideVideo ? (
+                                  <video
+                                    src={url}
+                                    muted
+                                    playsInline
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <img
+                                    src={url}
+                                    alt={`Slide ${idx + 1}`}
+                                    className="h-full w-full object-cover"
+                                  />
+                                )}
+                                <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 text-[10px] font-bold text-white">
+                                  {slideVideo ? `▶ ${idx + 1}` : idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEpPhotoUrls((prev) =>
+                                      prev.filter((_, i) => i !== idx),
+                                    )
+                                  }
+                                  className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-xs font-bold text-white"
+                                  aria-label="Remove slide"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
 

@@ -4,6 +4,7 @@ import { syncCatalogToR2 } from '../storage/catalogSync.js';
 import { putR2BinaryObject } from '../storage/r2.js';
 import {
   extractFirstHttpUrl,
+  isVideoMediaUrl,
   resolveAndImportWebMedia,
 } from '../storage/webMedia.js';
 
@@ -115,11 +116,23 @@ async function publishPhotoPostFromBot({
   chatId,
   captionText,
   photoUrls,
+  thumbnailUrl = '',
   authorName = '',
   audioUrl = '',
 }) {
-  const { title, caption } = splitBotCaption(captionText, 'រូបភាពថ្មី');
-  const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, photoUrls[0]);
+  const firstVideo = photoUrls.find((u) => isVideoMediaUrl(u)) || '';
+  const firstImage = photoUrls.find((u) => !isVideoMediaUrl(u)) || '';
+  const safeThumb =
+    thumbnailUrl && !isVideoMediaUrl(thumbnailUrl)
+      ? thumbnailUrl
+      : firstImage || '/posters/admin-avatar.jpg';
+  const fallbackTitle = firstVideo && firstImage
+    ? 'ឈុតវីដេអូ និងរូបភាពថ្មី'
+    : firstVideo
+      ? 'វីដេអូអូសមើលថ្មី'
+      : 'រូបភាពថ្មី';
+  const { title, caption } = splitBotCaption(captionText, fallbackTitle);
+  const { drama, nextEpisodeNumber } = getOrCreateBotDrama(db, safeThumb);
 
   db.exec('BEGIN');
   try {
@@ -128,7 +141,7 @@ async function publishPhotoPostFromBot({
         drama_id, episode_number, title_en, title_km,
         caption_en, caption_km, video_url, stream_type, photo_urls, show_on_profile, show_ep_label, author_name, audio_url,
         thumbnail_url, duration_sec
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, ?, 15)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'mp4', ?, 1, 0, ?, ?, ?, ?)
     `).run(
       drama.id,
       nextEpisodeNumber,
@@ -136,11 +149,12 @@ async function publishPhotoPostFromBot({
       title,
       caption,
       caption,
-      photoUrls[0],
+      firstVideo || photoUrls[0],
       JSON.stringify(photoUrls),
       authorName,
       audioUrl,
-      photoUrls[0],
+      safeThumb,
+      firstVideo ? 60 : 15,
     );
     db.prepare(
       'UPDATE dramas SET total_episodes = (SELECT COUNT(*) FROM episodes WHERE drama_id = ?) WHERE id = ?',
@@ -156,9 +170,14 @@ async function publishPhotoPostFromBot({
   const launchUrl = webAppUrl?.startsWith('https://')
     ? `${webAppUrl.replace(/\/+$/, '')}/?drama=${drama.id}&ep=${nextEpisodeNumber}`
     : null;
+  const kindLabel = firstVideo && firstImage
+    ? `វីដេអូ + រូបភាពអូសមើល (${photoUrls.length} slides)`
+    : firstVideo
+      ? `វីដេអូអូសមើល (${photoUrls.length} ឈុត)`
+      : `រូបភាព (${photoUrls.length} សន្លឹក)`;
   await callTelegramApi(botToken, 'sendMessage', {
     chat_id: chatId,
-    text: `✅ បានផុសរូបភាព (${photoUrls.length} សន្លឹក) ចូល LinFafa VIP8 រួចរាល់!\n📌 ${title}`,
+    text: `✅ បានផុស${kindLabel} ចូល LinFafa VIP8 រួចរាល់!\n📌 ${title}`,
     reply_markup: launchUrl
       ? {
           inline_keyboard: [[{ text: '👀 បើកមើលក្នុង App', web_app: { url: launchUrl } }]],
@@ -229,7 +248,7 @@ export async function handleTelegramUpdate(
 
     try {
       const imported = await resolveAndImportWebMedia(webLink, config?.r2);
-      if (imported.kind === 'photo' && imported.photoUrls.length > 0) {
+      if (imported.photoUrls && imported.photoUrls.length > 0) {
         await publishPhotoPostFromBot({
           db,
           store,
@@ -239,6 +258,7 @@ export async function handleTelegramUpdate(
           chatId,
           captionText: imported.title || imported.description || '',
           photoUrls: imported.photoUrls,
+          thumbnailUrl: imported.thumbnailUrl || '',
           authorName: imported.authorName || '',
           audioUrl: imported.audioUrl || '',
         });
@@ -336,6 +356,42 @@ export async function handleTelegramUpdate(
     return;
   }
 
+function enqueueMediaGroupItem(
+  groupId,
+  mediaUrl,
+  { captionText, thumbnailUrl = '', publishArgs },
+) {
+  let entry = mediaGroupBuffer.get(groupId);
+  if (!entry) {
+    entry = {
+      urls: [],
+      captionText: '',
+      thumbnailUrl: '',
+      timer: null,
+    };
+    mediaGroupBuffer.set(groupId, entry);
+  }
+  entry.urls.push(mediaUrl);
+  if (captionText && !entry.captionText) {
+    entry.captionText = captionText;
+  }
+  if (thumbnailUrl && !isVideoMediaUrl(thumbnailUrl) && !entry.thumbnailUrl) {
+    entry.thumbnailUrl = thumbnailUrl;
+  }
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.timer = setTimeout(() => {
+    mediaGroupBuffer.delete(groupId);
+    publishPhotoPostFromBot({
+      ...publishArgs,
+      captionText: entry.captionText,
+      photoUrls: entry.urls,
+      thumbnailUrl: entry.thumbnailUrl,
+    }).catch((err) => {
+      console.error('[bot] media album publish error:', err.message);
+    });
+  }, 900);
+}
+
   if (videoMedia) {
     if (videoMedia.file_size && videoMedia.file_size > BOT_MAX_FILE_BYTES) {
       await callTelegramApi(botToken, 'sendMessage', {
@@ -361,6 +417,16 @@ export async function handleTelegramUpdate(
       } catch {
         // Keep fallback thumbnail
       }
+    }
+
+    const groupId = msg.media_group_id ? String(msg.media_group_id) : null;
+    if (groupId) {
+      enqueueMediaGroupItem(groupId, publicVideoUrl, {
+        captionText: msg.caption || '',
+        thumbnailUrl: thumbUrl !== '/posters/admin-avatar.jpg' ? thumbUrl : '',
+        publishArgs: { db, store, config, botToken, webAppUrl, chatId },
+      });
+      return;
     }
 
     const { title, caption } = splitBotCaption(msg.caption, 'វីដេអូថ្មី');
@@ -433,36 +499,11 @@ export async function handleTelegramUpdate(
       return;
     }
 
-    // Buffer multi-photo Telegram album updates into one Photo Carousel post
-    let entry = mediaGroupBuffer.get(groupId);
-    if (!entry) {
-      entry = {
-        urls: [],
-        captionText: '',
-        timer: null,
-      };
-      mediaGroupBuffer.set(groupId, entry);
-    }
-    entry.urls.push(publicPhotoUrl);
-    if (msg.caption && !entry.captionText) {
-      entry.captionText = msg.caption;
-    }
-    if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => {
-      mediaGroupBuffer.delete(groupId);
-      publishPhotoPostFromBot({
-        db,
-        store,
-        config,
-        botToken,
-        webAppUrl,
-        chatId,
-        captionText: entry.captionText,
-        photoUrls: entry.urls,
-      }).catch((err) => {
-        console.error('[bot] photo album publish error:', err.message);
-      });
-    }, 900);
+    enqueueMediaGroupItem(groupId, publicPhotoUrl, {
+      captionText: msg.caption || '',
+      thumbnailUrl: publicPhotoUrl,
+      publishArgs: { db, store, config, botToken, webAppUrl, chatId },
+    });
   }
 }
 

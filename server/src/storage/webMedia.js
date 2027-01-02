@@ -111,13 +111,34 @@ function resolveMaybeRelative(raw, baseUrl) {
   }
 }
 
+export function isVideoMediaUrl(url) {
+  const clean = String(url || '').trim().toLowerCase().split('#')[0].split('?')[0];
+  return /\.(mp4|webm|mov|m4v|m3u8)$/.test(clean) || clean.includes('/videos/');
+}
+
 function isLikelyIconOrTracker(url) {
   const lower = url.toLowerCase();
+  const cleanPath = lower.split('?')[0].split('#')[0];
+  if (cleanPath.endsWith('.svg') || cleanPath.endsWith('.ico')) return true;
   return (
-    lower.endsWith('.svg') ||
-    lower.endsWith('.ico') ||
-    /\b(favicon|sprite|pixel|spacer|1x1|badge|emoji|icon[-_/]|avatar[-_/])\b/.test(lower)
+    /(?:^|[/_-])(favicon|sprite|pixel|spacer|1x1|badge|emoji|icon|avatar|logo|background|bg|banner|spinner|loader|placeholder|watermark)(?:[._/-]|$)/i.test(
+      cleanPath,
+    ) ||
+    cleanPath.includes('/img/logo') ||
+    cleanPath.includes('/assets/logo')
   );
+}
+
+function normalizeImageDedupKey(url) {
+  try {
+    const u = new URL(url);
+    const cleanedPath = u.pathname
+      .replace(/\/thumbs?\//gi, '/')
+      .replace(/_thumb(\.[a-z0-9]+)$/i, '$1');
+    return `${u.hostname}${cleanedPath}`.toLowerCase();
+  } catch {
+    return url.toLowerCase();
+  }
 }
 
 function extractAttr(tag, attrName) {
@@ -129,8 +150,36 @@ function extractAttr(tag, attrName) {
   return m ? decodeHtmlEntities(m[1] ?? m[2] ?? m[3] ?? '') : '';
 }
 
+function extractBestVideoSrc(blockHtml, pageUrl) {
+  const sources = [];
+  const openTagMatch = blockHtml.match(/^<video\b[^>]*>/i);
+  if (openTagMatch) {
+    const openTag = openTagMatch[0];
+    const directSrc =
+      extractAttr(openTag, 'src') ||
+      extractAttr(openTag, 'data-src') ||
+      extractAttr(openTag, 'data-video-src');
+    if (directSrc) {
+      const abs = resolveMaybeRelative(directSrc, pageUrl);
+      if (abs) sources.push({ url: abs, type: extractAttr(openTag, 'type').toLowerCase() });
+    }
+  }
+  const srcTags = blockHtml.match(/<source\b[^>]*>/gi) || [];
+  for (const st of srcTags) {
+    const src = extractAttr(st, 'src') || extractAttr(st, 'data-src');
+    const type = extractAttr(st, 'type').toLowerCase();
+    if (src && (!type || type.startsWith('video/') || type.includes('mpegurl'))) {
+      const abs = resolveMaybeRelative(src, pageUrl);
+      if (abs) sources.push({ url: abs, type });
+    }
+  }
+  if (sources.length === 0) return '';
+  const mp4 = sources.find((s) => s.type.includes('mp4') || /\.mp4(?:\?|$)/i.test(s.url));
+  return (mp4 || sources[0]).url;
+}
+
 /**
- * Extract video, thumbnail, photo gallery, title, and description from HTML.
+ * Extract video, thumbnail, ordered mixed media (videos + photos), title, and description from HTML.
  */
 export function parseHtmlMedia(html, pageUrl) {
   const metaMap = new Map();
@@ -153,7 +202,11 @@ export function parseHtmlMedia(html, pageUrl) {
     metaMap.get('og:title')?.[0] ||
     metaMap.get('twitter:title')?.[0] ||
     (titleMatch ? titleMatch[1] : '');
-  const title = decodeHtmlEntities(rawTitle).replace(/\s+/g, ' ').slice(0, 140);
+  const title = decodeHtmlEntities(rawTitle)
+    .replace(/\s*-\s*Porn Videos.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
 
   const rawDesc =
     metaMap.get('og:description')?.[0] ||
@@ -179,7 +232,7 @@ export function parseHtmlMedia(html, pageUrl) {
     for (const v of metaMap.get(key) || []) pushVideo(v);
   }
 
-  // JSON-LD VideoObject contentUrl / embedUrl
+  // JSON-LD VideoObject contentUrl
   const ldMatches = html.matchAll(
     /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
   );
@@ -195,40 +248,13 @@ export function parseHtmlMedia(html, pageUrl) {
     }
   }
 
-  // HTML5 <video src=...> and <source src=...>
-  const videoTagMatches = html.match(/<(?:video|source)\b[^>]*>/gi) || [];
-  let videoPoster = '';
-  for (const tag of videoTagMatches) {
-    const src =
-      extractAttr(tag, 'src') ||
-      extractAttr(tag, 'data-src') ||
-      extractAttr(tag, 'data-video-src');
-    const type = extractAttr(tag, 'type').toLowerCase();
-    if (src && (!type || type.startsWith('video/') || type.includes('mpegurl'))) {
-      pushVideo(src);
-    }
-    const poster = extractAttr(tag, 'poster');
-    if (poster && !videoPoster) {
-      videoPoster = resolveMaybeRelative(poster, pageUrl);
-    }
-  }
-
-  // Fallback scan for direct .mp4 / .m3u8 URLs embedded in page scripts
-  const directMediaUrls =
-    html.match(/https?:\/\/[^\s"'<>\\]+\.(?:mp4|m3u8)(?:\?[^\s"'<>\\]*)?/gi) || [];
-  for (const u of directMediaUrls.slice(0, 6)) {
-    pushVideo(u);
-  }
-
-  const imageCandidates = [];
-  const pushImage = (raw) => {
+  const metaImages = [];
+  const pushMetaImage = (raw) => {
     const abs = resolveMaybeRelative(raw, pageUrl);
-    if (abs && !isLikelyIconOrTracker(abs) && !imageCandidates.includes(abs)) {
-      imageCandidates.push(abs);
+    if (abs && !isLikelyIconOrTracker(abs) && !metaImages.includes(abs)) {
+      metaImages.push(abs);
     }
   };
-
-  if (videoPoster) pushImage(videoPoster);
   for (const key of [
     'og:image:secure_url',
     'og:image:url',
@@ -236,30 +262,111 @@ export function parseHtmlMedia(html, pageUrl) {
     'twitter:image:src',
     'twitter:image',
   ]) {
-    for (const img of metaMap.get(key) || []) pushImage(img);
+    for (const img of metaMap.get(key) || []) pushMetaImage(img);
   }
 
-  const imgTags = html.match(/<img\b[^>]*>/gi) || [];
-  for (const tag of imgTags) {
-    if (imageCandidates.length >= 20) break;
-    const widthAttr = Number(extractAttr(tag, 'width') || 0);
-    const heightAttr = Number(extractAttr(tag, 'height') || 0);
+  // Walk <video> blocks and <img> elements in document order to preserve album sequence
+  const orderedBodyMedia = [];
+  const seenBodyUrls = new Set();
+  const bodyImages = [];
+  const videoPosters = [];
+
+  const mediaElementRegex =
+    /<video\b[^>]*>[\s\S]*?<\/video>|<video\b[^>]*>|<img\b[^>]*>/gi;
+  const mediaMatches = html.match(mediaElementRegex) || [];
+
+  for (const block of mediaMatches) {
+    if (orderedBodyMedia.length >= 40) break;
+    if (/^<video\b/i.test(block)) {
+      const vUrl = extractBestVideoSrc(block, pageUrl);
+      const posterRaw = extractAttr(block, 'poster');
+      const posterUrl = posterRaw ? resolveMaybeRelative(posterRaw, pageUrl) : '';
+      if (posterUrl && !isLikelyIconOrTracker(posterUrl) && !videoPosters.includes(posterUrl)) {
+        videoPosters.push(posterUrl);
+      }
+      if (vUrl) {
+        pushVideo(vUrl);
+        if (!seenBodyUrls.has(vUrl)) {
+          seenBodyUrls.add(vUrl);
+          orderedBodyMedia.push({
+            type: 'video',
+            url: vUrl,
+            poster: posterUrl || undefined,
+          });
+        }
+      }
+      continue;
+    }
+
+    // <img> element
+    const cls = extractAttr(block, 'class').toLowerCase();
+    if (/\bimg-back\b/.test(cls)) continue;
+    const widthAttr = Number(extractAttr(block, 'width') || 0);
+    const heightAttr = Number(extractAttr(block, 'height') || 0);
     if ((widthAttr > 0 && widthAttr < 120) || (heightAttr > 0 && heightAttr < 120)) {
       continue;
     }
     const src =
-      extractAttr(tag, 'data-src') ||
-      extractAttr(tag, 'data-original') ||
-      extractAttr(tag, 'src');
-    if (src) pushImage(src);
+      extractAttr(block, 'data-src') ||
+      extractAttr(block, 'data-original') ||
+      extractAttr(block, 'data-lazy') ||
+      extractAttr(block, 'src');
+    if (!src) continue;
+    const abs = resolveMaybeRelative(src, pageUrl);
+    if (!abs || isLikelyIconOrTracker(abs) || isVideoMediaUrl(abs)) continue;
+    if (seenBodyUrls.has(abs)) continue;
+    seenBodyUrls.add(abs);
+    const isAlbumStyled =
+      /\b(img-front|gallery|slide|carousel|photo|album)\b/.test(cls) ||
+      widthAttr >= 280 ||
+      heightAttr >= 280;
+    bodyImages.push(abs);
+    orderedBodyMedia.push({
+      type: 'photo',
+      url: abs,
+      isAlbumStyled,
+    });
   }
+
+  // Fallback scan for standalone <source src=...> or embedded script .mp4/.m3u8 URLs
+  if (videoCandidates.length === 0) {
+    const sourceTags = html.match(/<source\b[^>]*>/gi) || [];
+    for (const tag of sourceTags) {
+      const src = extractAttr(tag, 'src') || extractAttr(tag, 'data-src');
+      const type = extractAttr(tag, 'type').toLowerCase();
+      if (src && (!type || type.startsWith('video/') || type.includes('mpegurl'))) {
+        pushVideo(src);
+      }
+    }
+    const directMediaUrls =
+      html.match(/https?:\/\/[^\s"'<>\\]+\.(?:mp4|m3u8)(?:\?[^\s"'<>\\]*)?/gi) || [];
+    for (const u of directMediaUrls.slice(0, 6)) {
+      pushVideo(u);
+    }
+  }
+
+  // Build deduplicated imageCandidates preferring full-res body images over /thumbs/ og:image
+  const bodyDedupKeys = new Set(bodyImages.map(normalizeImageDedupKey));
+  const filteredMetaImages = metaImages.filter(
+    (m) => !bodyDedupKeys.has(normalizeImageDedupKey(m)),
+  );
+  const imageCandidates =
+    bodyImages.length > 0
+      ? [...bodyImages]
+      : [...videoPosters, ...filteredMetaImages];
+
+  const thumbnailUrl =
+    videoPosters[0] || bodyImages[0] || filteredMetaImages[0] || metaImages[0] || '';
 
   return {
     title,
     description,
     videoCandidates,
     imageCandidates,
-    thumbnailUrl: imageCandidates[0] || '',
+    orderedBodyMedia,
+    videoPosters,
+    metaImages,
+    thumbnailUrl,
   };
 }
 
@@ -407,93 +514,130 @@ export async function resolveAndImportWebMedia(
   const html = rawBuf.subarray(0, MAX_HTML_BYTES).toString('utf8');
   const parsed = parseHtmlMedia(html, finalPageUrl);
 
-  // Try video candidates first
+  async function mirrorImageUrl(imgUrl, prefix = 'posters/web', filterTiny = true) {
+    await assertPublicUrl(imgUrl, lookupImpl);
+    if (!shouldMirror) return imgUrl;
+    const imgData = await fetchBinaryLimited(
+      imgUrl,
+      MAX_IMAGE_BYTES,
+      fetchImpl,
+      finalPageUrl,
+    );
+    if (!imgData.contentType.startsWith('image/')) {
+      throw new Error('Not an image');
+    }
+    if (filterTiny && imgData.buffer.byteLength < MIN_GALLERY_IMAGE_BYTES) {
+      throw new Error('Tiny image skipped');
+    }
+    const ext = imgData.contentType.includes('png')
+      ? '.png'
+      : imgData.contentType.includes('webp')
+        ? '.webp'
+        : '.jpg';
+    return putR2BinaryObject(
+      r2Config,
+      `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`,
+      imgData.buffer,
+      imgData.contentType,
+    );
+  }
+
+  async function mirrorVideoUrl(vidUrl) {
+    await assertPublicUrl(vidUrl, lookupImpl);
+    if (vidUrl.toLowerCase().split('?')[0].endsWith('.m3u8') || !shouldMirror) {
+      return vidUrl;
+    }
+    const vData = await fetchBinaryLimited(
+      vidUrl,
+      MAX_VIDEO_BYTES,
+      fetchImpl,
+      finalPageUrl,
+    );
+    const vMime = vData.contentType.startsWith('video/')
+      ? vData.contentType
+      : 'video/mp4';
+    const vExt = vMime.includes('webm') ? '.webm' : '.mp4';
+    return putR2BinaryObject(
+      r2Config,
+      `videos/web-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${vExt}`,
+      vData.buffer,
+      vMime,
+    );
+  }
+
+  // Check if the HTML page is an album with multiple videos and/or mixed videos + photos
+  const bodyVideos = parsed.orderedBodyMedia.filter((m) => m.type === 'video');
+  const bodyAlbumPhotos = parsed.orderedBodyMedia.filter(
+    (m) => m.type === 'photo' && (m.isAlbumStyled || bodyVideos.length > 1),
+  );
+  const isMixedOrMultiVideoAlbum =
+    bodyVideos.length >= 2 || (bodyVideos.length >= 1 && bodyAlbumPhotos.length >= 1);
+
+  if (isMixedOrMultiVideoAlbum) {
+    const albumItems = parsed.orderedBodyMedia.filter(
+      (m) => m.type === 'video' || m.isAlbumStyled || bodyVideos.length > 1,
+    );
+    const mixedSlides = [];
+    let firstVideo = '';
+    let firstThumb = '';
+
+    for (const item of albumItems.slice(0, 24)) {
+      if (mixedSlides.length >= 20) break;
+      try {
+        if (item.type === 'video') {
+          const finalVid = await mirrorVideoUrl(item.url);
+          mixedSlides.push(finalVid);
+          if (!firstVideo) firstVideo = finalVid;
+          if (!firstThumb && item.poster) {
+            firstThumb = await mirrorImageUrl(item.poster, 'posters/web-thumb', false).catch(
+              () => item.poster || '',
+            );
+          }
+        } else {
+          const finalImg = await mirrorImageUrl(item.url, 'posters/web', true);
+          mixedSlides.push(finalImg);
+          if (!firstThumb) firstThumb = finalImg;
+        }
+      } catch {
+        // Skip broken slide in mixed album
+      }
+    }
+
+    if (mixedSlides.length >= 2 && firstVideo) {
+      if (!firstThumb && parsed.thumbnailUrl) {
+        firstThumb = await mirrorImageUrl(
+          parsed.thumbnailUrl,
+          'posters/web-thumb',
+          false,
+        ).catch(() => parsed.thumbnailUrl || '');
+      }
+      return {
+        kind: 'mixed',
+        title: parsed.title,
+        description: parsed.description,
+        authorName: hostAuthor,
+        videoUrl: firstVideo,
+        thumbnailUrl: firstThumb,
+        audioUrl: '',
+        photoUrls: mixedSlides,
+        durationSec: 60,
+        mirroredToR2: shouldMirror,
+      };
+    }
+  }
+
+  // Try single video candidates
   for (const vidCandidate of parsed.videoCandidates) {
     try {
-      await assertPublicUrl(vidCandidate, lookupImpl);
-      if (vidCandidate.toLowerCase().split('?')[0].endsWith('.m3u8')) {
-        let thumbUrl = parsed.thumbnailUrl;
-        if (shouldMirror && thumbUrl) {
-          try {
-            await assertPublicUrl(thumbUrl, lookupImpl);
-            const tData = await fetchBinaryLimited(
-              thumbUrl,
-              MAX_IMAGE_BYTES,
-              fetchImpl,
-              finalPageUrl,
-            );
-            const tMime = tData.contentType.startsWith('image/')
-              ? tData.contentType
-              : 'image/jpeg';
-            const tExt = tMime.includes('png') ? '.png' : tMime.includes('webp') ? '.webp' : '.jpg';
-            thumbUrl = await putR2BinaryObject(
-              r2Config,
-              `posters/web-thumb-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${tExt}`,
-              tData.buffer,
-              tMime,
-            );
-          } catch {
-            // keep original URL fallback
-          }
-        }
-        return {
-          kind: 'video',
-          title: parsed.title,
-          description: parsed.description,
-          authorName: hostAuthor,
-          videoUrl: vidCandidate,
-          thumbnailUrl: thumbUrl,
-          audioUrl: '',
-          photoUrls: [],
-          durationSec: 60,
-          mirroredToR2: false,
-        };
-      }
-
-      let finalVideoUrl = vidCandidate;
+      const finalVideoUrl = await mirrorVideoUrl(vidCandidate);
       let finalThumbUrl = parsed.thumbnailUrl;
-      if (shouldMirror) {
-        const vData = await fetchBinaryLimited(
-          vidCandidate,
-          MAX_VIDEO_BYTES,
-          fetchImpl,
-          finalPageUrl,
-        );
-        const vMime = vData.contentType.startsWith('video/')
-          ? vData.contentType
-          : 'video/mp4';
-        const vExt = vMime.includes('webm') ? '.webm' : '.mp4';
-        finalVideoUrl = await putR2BinaryObject(
-          r2Config,
-          `videos/web-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${vExt}`,
-          vData.buffer,
-          vMime,
-        );
-        if (finalThumbUrl) {
-          try {
-            await assertPublicUrl(finalThumbUrl, lookupImpl);
-            const tData = await fetchBinaryLimited(
-              finalThumbUrl,
-              MAX_IMAGE_BYTES,
-              fetchImpl,
-              finalPageUrl,
-            );
-            const tMime = tData.contentType.startsWith('image/')
-              ? tData.contentType
-              : 'image/jpeg';
-            const tExt = tMime.includes('png') ? '.png' : tMime.includes('webp') ? '.webp' : '.jpg';
-            finalThumbUrl = await putR2BinaryObject(
-              r2Config,
-              `posters/web-thumb-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${tExt}`,
-              tData.buffer,
-              tMime,
-            );
-          } catch {
-            finalThumbUrl = '';
-          }
-        }
+      if (shouldMirror && finalThumbUrl) {
+        finalThumbUrl = await mirrorImageUrl(
+          finalThumbUrl,
+          'posters/web-thumb',
+          false,
+        ).catch(() => '');
       }
-
       return {
         kind: 'video',
         title: parsed.title,
@@ -504,48 +648,23 @@ export async function resolveAndImportWebMedia(
         audioUrl: '',
         photoUrls: [],
         durationSec: 60,
-        mirroredToR2: shouldMirror,
+        mirroredToR2: shouldMirror && !finalVideoUrl.toLowerCase().split('?')[0].endsWith('.m3u8'),
       };
     } catch {
       // Try next video candidate
     }
   }
 
-  // Fall back to extracted photos
+  // Fall back to extracted photo gallery (up to 20 slides)
   const collectedPhotos = [];
-  for (const imgUrl of parsed.imageCandidates.slice(0, 18)) {
-    if (collectedPhotos.length >= 12) break;
+  const filterTiny = parsed.imageCandidates.length > 1;
+  for (const imgUrl of parsed.imageCandidates.slice(0, 28)) {
+    if (collectedPhotos.length >= 20) break;
     try {
-      await assertPublicUrl(imgUrl, lookupImpl);
-      if (!shouldMirror) {
-        collectedPhotos.push(imgUrl);
-        continue;
-      }
-      const imgData = await fetchBinaryLimited(
-        imgUrl,
-        MAX_IMAGE_BYTES,
-        fetchImpl,
-        finalPageUrl,
-      );
-      if (!imgData.contentType.startsWith('image/')) continue;
-      // Skip tiny icon/button images when pulling from general HTML pages
-      if (imgData.buffer.byteLength < MIN_GALLERY_IMAGE_BYTES && parsed.imageCandidates.length > 1) {
-        continue;
-      }
-      const ext = imgData.contentType.includes('png')
-        ? '.png'
-        : imgData.contentType.includes('webp')
-          ? '.webp'
-          : '.jpg';
-      const uploaded = await putR2BinaryObject(
-        r2Config,
-        `posters/web-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`,
-        imgData.buffer,
-        imgData.contentType,
-      );
+      const uploaded = await mirrorImageUrl(imgUrl, 'posters/web', filterTiny);
       collectedPhotos.push(uploaded);
     } catch {
-      // Skip inaccessible image
+      // Skip inaccessible or tiny icon image
     }
   }
 

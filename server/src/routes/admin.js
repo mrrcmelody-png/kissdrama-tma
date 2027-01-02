@@ -13,7 +13,10 @@ import {
   sanitizeUploadParams,
 } from '../storage/r2.js';
 import { resolveAndImportTikTokMedia } from '../storage/tiktok.js';
-import { resolveAndImportWebMedia } from '../storage/webMedia.js';
+import {
+  isVideoMediaUrl,
+  resolveAndImportWebMedia,
+} from '../storage/webMedia.js';
 
 function isSafeMediaUrl(url) {
   if (!url || typeof url !== 'string') return false;
@@ -377,7 +380,9 @@ export function createAdminRouter(db, config, store = null) {
       : [];
     const isPhotoPost = photoUrls.length > 0;
     const rawVideoUrl = String(body.video_url || '').trim();
-    const videoUrl = isPhotoPost ? photoUrls[0] : rawVideoUrl;
+    const firstCarouselVideo = photoUrls.find((u) => isVideoMediaUrl(u));
+    const firstCarouselImage = photoUrls.find((u) => !isVideoMediaUrl(u));
+    const videoUrl = isPhotoPost ? firstCarouselVideo || photoUrls[0] : rawVideoUrl;
     if (!isPhotoPost && !isSafeMediaUrl(videoUrl)) {
       return res
         .status(400)
@@ -415,11 +420,11 @@ export function createAdminRouter(db, config, store = null) {
         ? 'hls'
         : 'mp4';
     const rawThumb = String(body.thumbnail_url || '').trim();
+    const safeImageThumb =
+      isSafeMediaUrl(rawThumb) && !isVideoMediaUrl(rawThumb) ? rawThumb : '';
     const thumbUrl = isPhotoPost
-      ? photoUrls[0]
-      : isSafeMediaUrl(rawThumb)
-        ? rawThumb
-        : drama.poster_url;
+      ? safeImageThumb || firstCarouselImage || drama.poster_url
+      : safeImageThumb || drama.poster_url;
     const showOnProfile =
       body.show_on_profile === false || body.show_on_profile === 0 ? 0 : 1;
     const showOnDiscover =
