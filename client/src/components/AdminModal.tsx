@@ -67,7 +67,7 @@ export function AdminModal({
   const [manageEpisodes, setManageEpisodes] = useState<
     (Episode & { dramaTitle?: string })[]
   >([]);
-  const [manageFilter, setManageFilter] = useState<'all' | 'web' | 'ad'>('all');
+  const [manageFilter, setManageFilter] = useState<'all' | 'pin' | 'web' | 'ad'>('all');
   const [manageSearch, setManageSearch] = useState('');
   const [loadingManage, setLoadingManage] = useState(false);
   const [editingEpId, setEditingEpId] = useState<number | null>(null);
@@ -1598,6 +1598,17 @@ export function AdminModal({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setManageFilter('pin')}
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${
+                      manageFilter === 'pin'
+                        ? 'bg-[#FE2C55] text-white'
+                        : 'bg-white/10 text-white/75'
+                    }`}
+                  >
+                    📌 កំពុង Pin ({manageEpisodes.filter((e) => Boolean(e.is_pinned)).length})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setManageFilter('web')}
                     className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${
                       manageFilter === 'web'
@@ -1635,6 +1646,7 @@ export function AdminModal({
                   <div className="space-y-2">
                     {manageEpisodes
                       .filter((ep) => {
+                        if (manageFilter === 'pin' && !ep.is_pinned) return false;
                         if (manageFilter === 'web' && !ep.source_domain) return false;
                         if (manageFilter === 'ad' && !ep.show_floating_ad) return false;
                         const q = manageSearch.trim().toLowerCase();

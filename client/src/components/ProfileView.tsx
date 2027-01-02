@@ -114,12 +114,12 @@ export function ProfileView({
 
   const profilePosts = useMemo(() => {
     const visible = feed.filter((item) => item.show_on_profile !== false);
-    const hasExplicitPin = visible.some((item) => item.is_pinned);
-    if (!hasExplicitPin) return visible;
-    return [
-      ...visible.filter((item) => item.is_pinned),
-      ...visible.filter((item) => !item.is_pinned),
-    ];
+    return [...visible].sort((a, b) => {
+      const pa = a.is_pinned ? 1 : 0;
+      const pb = b.is_pinned ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return b.id - a.id;
+    });
   }, [feed]);
   const likedVideos = useMemo(() => feed.filter((item) => item.is_liked), [feed]);
 
@@ -710,11 +710,10 @@ function EpisodeThumbGrid({
   if (items.length === 0) {
     return <EmptyGridNotice text={emptyText} />;
   }
-  const hasExplicitPins = showPins && items.some((item) => item.is_pinned);
   return (
     <div className="grid grid-cols-3 gap-[1.5px] bg-white pt-[1.5px]">
       {items.map((item, idx) => {
-        const isPinned = showPins && (hasExplicitPins ? Boolean(item.is_pinned) : idx < 3);
+        const isPinned = showPins && Boolean(item.is_pinned);
         const displayViews = getDisplayEpisodeViews(
           item,
           isAdmin,

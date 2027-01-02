@@ -76,17 +76,13 @@ export function AdminProfileModal({
 
   const profilePosts = useMemo(() => {
     const visible = feed.filter((item) => item.show_on_profile !== false);
-    const hasExplicitPin = visible.some((item) => item.is_pinned);
-    if (!hasExplicitPin) return visible;
-    return [
-      ...visible.filter((item) => item.is_pinned),
-      ...visible.filter((item) => !item.is_pinned),
-    ];
+    return [...visible].sort((a, b) => {
+      const pa = a.is_pinned ? 1 : 0;
+      const pb = b.is_pinned ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return b.id - a.id;
+    });
   }, [feed]);
-  const hasExplicitPins = useMemo(
-    () => profilePosts.some((item) => item.is_pinned),
-    [profilePosts],
-  );
   const gridItems = tab === 'posts' ? profilePosts : likedOrPopular;
 
   function handleMessageAdmin() {
@@ -331,8 +327,7 @@ export function AdminProfileModal({
               (item.photo_urls && item.photo_urls.length > 0) ||
               item.stream_type === 'photo';
             const isJustWatched = currentEpisodeId === item.id;
-            const isPinnedItem =
-              tab === 'posts' && (hasExplicitPins ? Boolean(item.is_pinned) : idx < 3);
+            const isPinnedItem = tab === 'posts' && Boolean(item.is_pinned);
             const displayViews = getDisplayEpisodeViews(
               item,
               isAdmin,
