@@ -53,6 +53,7 @@ export function initDatabase(dbPath) {
       likes_count INTEGER NOT NULL DEFAULT 0,
       is_featured INTEGER NOT NULL DEFAULT 0,
       is_hot INTEGER NOT NULL DEFAULT 0,
+      show_episodes INTEGER NOT NULL DEFAULT 1,
       release_year INTEGER NOT NULL DEFAULT 2026,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -169,6 +170,10 @@ export function initDatabase(dbPath) {
   `);
 
   // Safe migration for existing SQLite files missing columns
+  const dramaCols = db.prepare('PRAGMA table_info(dramas)').all();
+  if (!dramaCols.some((c) => c.name === 'show_episodes')) {
+    db.exec('ALTER TABLE dramas ADD COLUMN show_episodes INTEGER NOT NULL DEFAULT 1;');
+  }
   const epCols = db.prepare('PRAGMA table_info(episodes)').all();
   if (!epCols.some((c) => c.name === 'comments_count')) {
     db.exec('ALTER TABLE episodes ADD COLUMN comments_count INTEGER NOT NULL DEFAULT 0;');

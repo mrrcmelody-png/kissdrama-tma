@@ -147,8 +147,8 @@ export function importCatalogSnapshot(db, snapshot) {
     INSERT OR IGNORE INTO dramas (
       id, slug, title_en, title_km, synopsis_en, synopsis_km,
       genre, tags, poster_url, backdrop_url, total_episodes,
-      views_count, likes_count, is_featured, is_hot, release_year, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      views_count, likes_count, is_featured, is_hot, show_episodes, release_year, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertEpisode = db.prepare(`
@@ -244,6 +244,7 @@ export function importCatalogSnapshot(db, snapshot) {
         d.likes_count ?? 0,
         d.is_featured ? 1 : 0,
         d.is_hot ? 1 : 0,
+        d.show_episodes === 0 || d.show_episodes === false ? 0 : 1,
         d.release_year || 2026,
         d.created_at || new Date().toISOString(),
       );

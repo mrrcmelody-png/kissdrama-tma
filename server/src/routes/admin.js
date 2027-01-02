@@ -358,10 +358,19 @@ export function createAdminRouter(db, config, store = null) {
       posterUrl = candidate;
     }
 
+    const showEpisodes =
+      typeof body.show_episodes === 'boolean'
+        ? body.show_episodes
+          ? 1
+          : 0
+        : existing.show_episodes === undefined
+          ? 1
+          : existing.show_episodes;
+
     db.prepare(`
       UPDATE dramas
       SET title_en = ?, title_km = ?, synopsis_en = ?, synopsis_km = ?,
-          genre = ?, tags = ?, poster_url = ?, backdrop_url = ?
+          genre = ?, tags = ?, poster_url = ?, backdrop_url = ?, show_episodes = ?
       WHERE id = ?
     `).run(
       titleEn,
@@ -372,6 +381,7 @@ export function createAdminRouter(db, config, store = null) {
       JSON.stringify(tagsList),
       posterUrl,
       posterUrl,
+      showEpisodes,
       dramaId,
     );
 
@@ -387,6 +397,8 @@ export function createAdminRouter(db, config, store = null) {
         tags: tagsList,
         is_featured: Boolean(updated.is_featured),
         is_hot: Boolean(updated.is_hot),
+        show_episodes:
+          updated.show_episodes === undefined ? true : Boolean(updated.show_episodes),
         is_favorite: false,
       },
     });

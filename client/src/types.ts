@@ -47,6 +47,7 @@ export interface Drama {
   likes_count: number;
   is_featured: boolean;
   is_hot: boolean;
+  show_episodes?: boolean;
   release_year: number;
   is_favorite: boolean;
 }

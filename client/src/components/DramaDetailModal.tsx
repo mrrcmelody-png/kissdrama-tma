@@ -1,4 +1,4 @@
-import { Bookmark, Pencil, Share2, Upload, X } from 'lucide-react';
+import { Bookmark, Copy, Pencil, Play, Share2, Upload, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   adminUpdateDrama,
@@ -7,7 +7,12 @@ import {
   uploadFileDirectToR2,
 } from '../lib/api';
 import { t } from '../lib/i18n';
+import { getFirstImageUrl, isVideoUrl } from '../lib/media';
 import { openTelegramChatUrl, triggerHaptic } from '../lib/telegram';
+import {
+  getCachedVideoThumb,
+  requestVideoThumbSnapshot,
+} from '../lib/videoThumb';
 import type { Drama, Episode, Lang } from '../types';
 
 interface DramaDetailModalProps {
@@ -44,6 +49,7 @@ export function DramaDetailModal({
   const [editGenre, setEditGenre] = useState('Romance');
   const [editTags, setEditTags] = useState('');
   const [editPoster, setEditPoster] = useState('');
+  const [editShowEpisodes, setEditShowEpisodes] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [r2Enabled, setR2Enabled] = useState(false);
@@ -114,6 +120,7 @@ export function DramaDetailModal({
     setEditGenre(drama.genre || 'Romance');
     setEditTags(Array.isArray(drama.tags) ? drama.tags.join(', ') : '');
     setEditPoster(drama.poster_url || '');
+    setEditShowEpisodes(drama.show_episodes !== false);
     setEditError(null);
     setEditing(true);
   }
@@ -176,6 +183,7 @@ export function DramaDetailModal({
           genre: editGenre.trim() || 'Romance',
           tags: editTags,
           poster_url: editPoster.trim() || undefined,
+          show_episodes: editShowEpisodes,
         },
         savedKey,
       );
@@ -288,6 +296,15 @@ export function DramaDetailModal({
                 className="rounded-xl border border-white/15 bg-zinc-950 px-3 py-2 text-xs text-white outline-none"
               />
             </div>
+            <label className="flex items-center gap-2 rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs font-semibold text-white/85">
+              <input
+                type="checkbox"
+                checked={editShowEpisodes}
+                onChange={(e) => setEditShowEpisodes(e.target.checked)}
+                className="accent-[#FE2C55]"
+              />
+              <span>បង្ហាញរូប Thumbnail ខាងក្រោម</span>
+            </label>
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
@@ -423,48 +440,99 @@ export function DramaDetailModal({
                 )}
               </div>
 
-              {/* 6-column ReelShort Episode Grid */}
-              <div className="pt-1">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <h3 className="text-sm font-extrabold text-white">
-                    {strings.allEpisodes} ({episodes.length})
-                  </h3>
-                  <span className="text-xs font-semibold text-white/50">
-                    1 - {episodes.length}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-6 gap-2">
+              {/* Small Thumbnail Grid (Admin-toggleable, no numbers) */}
+              {drama.show_episodes !== false && episodes.length > 0 && (
+                <div className="grid grid-cols-4 gap-1.5 pt-1">
                   {episodes.map((ep) => {
                     const isActive = ep.episode_number === activeEpNumber;
+                    const isCarousel =
+                      (ep.photo_urls && ep.photo_urls.length > 0) ||
+                      ep.stream_type === 'photo';
+                    const fallbackThumb = getFirstImageUrl({
+                      thumbnail_url: ep.thumbnail_url,
+                      drama_poster_url: drama.poster_url,
+                      photo_urls: ep.photo_urls,
+                    });
                     return (
                       <button
                         key={ep.id}
                         type="button"
                         onClick={() => onPlayEpisode(drama.id, ep.episode_number, 0)}
-                        className={`relative flex aspect-square items-center justify-center rounded-xl text-sm font-bold transition-all active:scale-95 ${
+                        className={`relative aspect-[3/4] overflow-hidden rounded-lg bg-[#1f1f22] transition-transform active:scale-95 ${
                           isActive
-                            ? 'border border-[#E52E2E] bg-[#E52E2E]/20 text-white'
-                            : 'bg-[#1f1f22] text-white/90 hover:bg-[#2c2c30]'
+                            ? 'ring-2 ring-[#FE2C55]'
+                            : 'ring-1 ring-white/10'
                         }`}
                       >
-                        <span>{ep.episode_number}</span>
-                        {isActive && (
-                          <span className="absolute right-1.5 bottom-1.5 flex h-2.5 items-end gap-[2px]">
-                            <span className="eq-bar-1 h-full w-[2px] origin-bottom rounded-full bg-[#E52E2E]" />
-                            <span className="eq-bar-2 h-full w-[2px] origin-bottom rounded-full bg-[#E52E2E]" />
-                            <span className="eq-bar-3 h-full w-[2px] origin-bottom rounded-full bg-[#E52E2E]" />
-                          </span>
-                        )}
+                        <MiniEpisodeThumb
+                          videoUrl={ep.video_url}
+                          fallbackUrl={fallbackThumb}
+                          streamType={
+                            isVideoUrl(ep.video_url) && !fallbackThumb
+                              ? 'mp4'
+                              : ep.stream_type
+                          }
+                          alt={lang === 'km' ? ep.title_km : ep.title_en}
+                        />
+                        <span className="pointer-events-none absolute right-1 bottom-1 flex h-4 w-4 items-center justify-center rounded-full bg-black/55 text-white">
+                          {isCarousel ? (
+                            <Copy className="h-2.5 w-2.5" />
+                          ) : (
+                            <Play className="h-2.5 w-2.5 fill-white" />
+                          )}
+                        </span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
+              )}
             </div>
           </>
         )}
       </div>
     </div>
+  );
+}
+
+function MiniEpisodeThumb({
+  videoUrl,
+  fallbackUrl,
+  streamType,
+  alt,
+}: {
+  videoUrl: string;
+  fallbackUrl: string;
+  streamType: string;
+  alt: string;
+}) {
+  const needsCapture =
+    streamType === 'mp4' &&
+    (!fallbackUrl || fallbackUrl.endsWith('.svg')) &&
+    videoUrl.startsWith('http');
+  const [src, setSrc] = useState<string>(() =>
+    needsCapture ? getCachedVideoThumb(videoUrl) || fallbackUrl : fallbackUrl,
+  );
+
+  useEffect(() => {
+    if (!needsCapture) {
+      setSrc(fallbackUrl);
+      return;
+    }
+    const cached = getCachedVideoThumb(videoUrl);
+    if (cached) {
+      setSrc(cached);
+      return;
+    }
+    setSrc(fallbackUrl);
+    return requestVideoThumbSnapshot(videoUrl, (captured) => setSrc(captured));
+  }, [videoUrl, fallbackUrl, needsCapture]);
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      className="h-full w-full object-cover"
+    />
   );
 }

@@ -26,6 +26,8 @@ function formatDramaRow(row, favoriteSet) {
     likes_count: row.likes_count,
     is_featured: Boolean(row.is_featured),
     is_hot: Boolean(row.is_hot),
+    show_episodes:
+      row.show_episodes === undefined ? true : Boolean(row.show_episodes),
     release_year: row.release_year,
     is_favorite: favoriteSet ? favoriteSet.has(row.id) : false,
   };

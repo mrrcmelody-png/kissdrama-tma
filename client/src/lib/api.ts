@@ -360,6 +360,7 @@ export function adminUpdateDrama(
     genre?: string;
     tags?: string[] | string;
     poster_url?: string;
+    show_episodes?: boolean;
   },
   adminKey?: string,
 ) {
