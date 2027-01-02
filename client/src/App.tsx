@@ -259,12 +259,12 @@ export function App() {
         if (feedRef.current.length === 0) {
           const built = buildSessionFeed(
             res.feed,
-            bootWatchedRef.current,
+            getWatchedEpisodeIds(),
             sessionWeightsRef.current,
           );
           setFeed(built.feed);
           setActiveIndex(built.initialIndex);
-          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 24));
+          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 120));
         } else {
           const synced = mergeFreshFeedPreservingCurrent(
             feedRef.current,
@@ -276,7 +276,7 @@ export function App() {
           if (synced.activeIndex !== activeIndexRef.current) {
             setActiveIndex(synced.activeIndex);
           }
-          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
+          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 120));
         }
       })
       .catch((err) => console.error('Feed error:', err))
@@ -322,12 +322,12 @@ export function App() {
         if (feedRef.current.length === 0) {
           const built = buildSessionFeed(
             res.feed,
-            bootWatchedRef.current,
+            getWatchedEpisodeIds(),
             sessionWeightsRef.current,
           );
           setFeed(built.feed);
           setActiveIndex(built.initialIndex);
-          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 24));
+          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 120));
         } else {
           const synced = mergeFreshFeedPreservingCurrent(
             feedRef.current,
@@ -339,7 +339,7 @@ export function App() {
           if (synced.activeIndex !== activeIndexRef.current) {
             setActiveIndex(synced.activeIndex);
           }
-          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
+          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 120));
         }
       })
       .catch((err) => console.error('Feed error:', err))
@@ -359,12 +359,12 @@ export function App() {
         if (feedRef.current.length === 0) {
           const built = buildSessionFeed(
             res.feed,
-            bootWatchedRef.current,
+            getWatchedEpisodeIds(),
             sessionWeightsRef.current,
           );
           setFeed(built.feed);
           setActiveIndex(built.initialIndex);
-          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 24));
+          writeCachedJson(FEED_CACHE_KEY, built.feed.slice(0, 120));
         } else {
           const synced = mergeFreshFeedPreservingCurrent(
             feedRef.current,
@@ -376,7 +376,7 @@ export function App() {
           if (synced.activeIndex !== activeIndexRef.current) {
             setActiveIndex(synced.activeIndex);
           }
-          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
+          writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 120));
         }
       })
       .catch(() => {});
@@ -579,13 +579,13 @@ export function App() {
     if (feedRef.current.length > 0) {
       const rebuilt = buildSessionFeed(
         feedRef.current,
-        bootWatchedRef.current,
+        getWatchedEpisodeIds(),
         sessionWeightsRef.current,
         excludeId,
       );
       setFeed(rebuilt.feed);
       setActiveIndex(0);
-      writeCachedJson(FEED_CACHE_KEY, rebuilt.feed.slice(0, 24));
+      writeCachedJson(FEED_CACHE_KEY, rebuilt.feed.slice(0, 120));
     }
 
     getShotsFeed()
@@ -593,13 +593,13 @@ export function App() {
         if (feedRef.current.length === 0) {
           const rebuilt = buildSessionFeed(
             res.feed,
-            bootWatchedRef.current,
+            getWatchedEpisodeIds(),
             sessionWeightsRef.current,
             excludeId,
           );
           setFeed(rebuilt.feed);
           setActiveIndex(0);
-          writeCachedJson(FEED_CACHE_KEY, rebuilt.feed.slice(0, 24));
+          writeCachedJson(FEED_CACHE_KEY, rebuilt.feed.slice(0, 120));
           return;
         }
         const synced = mergeFreshFeedPreservingCurrent(
@@ -609,7 +609,7 @@ export function App() {
           sessionWeightsRef.current,
         );
         setFeed(synced.feed);
-        writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 24));
+        writeCachedJson(FEED_CACHE_KEY, synced.feed.slice(0, 120));
       })
       .catch(() => {});
   }, []);
