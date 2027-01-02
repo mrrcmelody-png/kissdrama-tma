@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   BadgeCheck,
   Bell,
   Bookmark,
@@ -113,7 +114,7 @@ export function AdminProfileModal({
       }}
       className="fixed inset-0 z-50 overflow-y-auto bg-white text-black no-scrollbar"
     >
-      <div className="mx-auto min-h-full max-w-md bg-white pb-10">
+      <div className="mx-auto min-h-full max-w-md bg-white pb-24">
         {/* Atmospheric Cover Banner fading smoothly into white */}
         <div className="relative h-44 w-full overflow-hidden bg-neutral-200">
           <img
@@ -394,6 +395,45 @@ export function AdminProfileModal({
             );
           })}
         </div>
+      </div>
+
+      {/* Floating Telegram Ad CTA Banner with Telegram Logo & Animated Arrow */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 mx-auto max-w-md px-4 safe-bottom">
+        <button
+          type="button"
+          onClick={handleMessageAdmin}
+          className="pointer-events-auto flex w-full items-center gap-3 rounded-2xl bg-gradient-to-r from-[#2AABEE] via-[#229ED9] to-[#1982C4] px-3.5 py-3 text-left text-white shadow-[0_12px_32px_rgba(34,158,217,0.48)] ring-2 ring-white/75 transition-transform active:scale-[0.97]"
+        >
+          <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white shadow-md">
+            <span className="absolute inset-0 animate-ping rounded-full bg-white/45" />
+            <svg
+              viewBox="0 0 24 24"
+              className="relative h-6 w-6 fill-[#229ED9]"
+              aria-hidden="true"
+            >
+              <path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z" />
+            </svg>
+          </span>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-black leading-tight text-white">
+              {adminProfile?.chat_cta?.trim() ||
+                (lang === 'km'
+                  ? 'ចុចចូល Telegram ឥឡូវនេះ'
+                  : 'Join Official Telegram')}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] font-semibold text-white/90">
+              {lang === 'km'
+                ? `ឆាតផ្ទាល់ ${adminHandle} • ឈុតពិសេសៗ`
+                : `Chat ${adminHandle} • Exclusive VIP`}
+            </p>
+          </div>
+
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-white px-3 py-1.5 text-xs font-black text-[#1D8CC2] shadow">
+            <span>{lang === 'km' ? 'ចូល' : 'Join'}</span>
+            <ArrowRight className="h-4 w-4 animate-bounce stroke-[2.8]" />
+          </span>
+        </button>
       </div>
     </div>
   );
